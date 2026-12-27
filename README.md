@@ -1,189 +1,211 @@
 # Mini Atoms
 
-**[浏览应用广场 ↗](https://clarkliang.github.io/mini-atoms-projects/)** · [在线体验《纸间》](https://clarkliang.github.io/mini-atoms-projects/1c352053-bfdd-4d20-8c0d-cb6463399216/) · [旅行规划](https://clarkliang.github.io/mini-atoms-projects/d33599d8-5a2f-4cf3-95ed-586ca390a4b3/)　手机和电脑均可直接打开，无需登录或配置密钥。
+## 项目介绍
 
-在《纸间》连点三次「读了 5 页」，再把目标从 30 页切到 20 页。已读页数保持在 15 页，进度会从 **50%** 变为 **75%**。在旅行规划里，试试添加一段行程，查看每日预算和安排。
+Mini Atoms 是一个**由 AI 智能体驱动的网页应用生成平台**。你用自然语言描述需求，AI 工程师 Alex 生成 HTML、CSS 和 JavaScript。你可以在同一个工作台里试用页面、继续提需求、对比代码差异，再把选定版本发布为独立网站。
 
-[下载成品 ZIP](https://raw.githubusercontent.com/Clarkliang/mini-atoms/main/docs/zhijian/zhijian.zip) · [查看生成的源码](https://github.com/Clarkliang/mini-atoms-projects/tree/71deba2886c2bee6dec98e4c9c8a44def47bac16/projects/1c352053-bfdd-4d20-8c0d-cb6463399216) · [查看部署步骤](#3-部署到-github-pages) · [运行工作台](#三分钟体验) · [接入模型](#让-alex-生成新的应用)
+**[应用广场 ↗](https://clarkliang.github.io/mini-atoms-projects/)** · [34 秒工作台演示](docs/demo.mp4) · [使用介绍](#使用介绍) · [概要设计](#概要设计)
 
-Mini Atoms 让你用对话生成网页应用，在沙箱里试用和修改，再将选定版本部署为独立网页。下面以每日阅读应用《纸间》为例，回放 `gpt-5.4-mini` 实际生成的两个版本。需求和摘要经过精简。
+工作台左侧记录需求、执行过程和历史版本，右侧可以切换交互预览和源码。下图展示内置示例的两轮迭代。
 
-## 1. 生成第一版，直接试用
+![Mini Atoms 工作台全景。左侧显示两次需求和版本的父子关系，右侧是可操作的网页预览，顶部可切换代码、版本和设备](docs/workbench.webp)
 
-> 做一个叫「纸间」的每日阅读进度应用。目标 30 页，每次记录 5 页，可以撤销。用暖色纸张和手绘书堆做插画。
+**工作台负责创作，应用广场展示成品。** 工作台基于 Next.js、React 和 TypeScript，项目默认保存在当前浏览器。只有主动发布的版本才会写入公开仓库。访客打开广场或应用链接即可使用，无需登录、配置密钥或启动工作台。
 
-AI 工程师 Alex 通过 `write_files` 写入 HTML、CSS 和 JavaScript。沙箱启动检查通过后，连续点三次右侧的「读了 5 页」，已读 **15 / 30 页，进度 50%**。
+## 使用介绍
 
-![纸间第一版。左侧展开了工作过程和三个文件，右侧预览显示已读 15 页、进度 50%](docs/zhijian/v1.webp)
+### 启动工作台
 
-<details>
-<summary>查看实时模式下的需求输入界面</summary>
-
-![在 Mini Atoms 首页输入阅读目标、记录方式和插画风格](docs/zhijian/prompt.webp)
-
-</details>
-
-## 2. 继续修改，让阅读目标可以切换
-
-> 增加 20、30、50 页三种阅读目标。切换时保留已读页数，进度条最多显示 100%。
-
-第二版新增了三个目标按钮。换版会重启预览，在 v2 中重新记录 15 页，再把目标从 30 页改为 20 页。已读页数不变，进度从 **50% 变成 75%**。
-
-![纸间第二版。左侧保留了两张版本卡，右侧选中 20 页目标并显示 75%](docs/zhijian/v2.webp)
-
-<details>
-<summary>查看「代码 → 对比 v1」和实时生成记录</summary>
-
-选择 `index.html`，点「对比 v1」即可看到新增的目标按钮和更新的进度字段。点击左侧版本卡可以回到第一版。
-
-![代码对比用绿色标出新增的三个目标按钮，红色标出被替换的固定目标](docs/zhijian/changes.webp)
-
-[查看第二轮实时生成时的原始截图](docs/live.webp)
-
-</details>
-
-## 3. 部署到 GitHub Pages
-
-1. **同步源码。** 在工作台选中 v2，点「发布」并确认目标仓库。[这次提交](https://github.com/Clarkliang/mini-atoms-projects/commit/71deba2886c2bee6dec98e4c9c8a44def47bac16)保存了三个网页文件和供工作台重新导入的 `source.json`。
-2. **发布网页。** 工作台将选定版本打包成静态网页，在 [`gh-pages` 分支](https://github.com/Clarkliang/mini-atoms-projects/tree/gh-pages) 的同一次提交中更新 `<projectId>/index.html` 和根目录的应用列表。GitHub Pages 构建完成后，新应用就会出现在广场上。再次发布同一项目会更新原卡片，网址保持不变。
-3. **打开或分享。** 发布后点击「打开应用」或「复制地址」。在原浏览器中重新打开「发布」也能找到上次的地址，无需重新输入发布口令。网页在浏览器中独立运行，不调用模型。
-
-公开地址直接使用项目 ID，例如 [《纸间》](https://clarkliang.github.io/mini-atoms-projects/1c352053-bfdd-4d20-8c0d-cb6463399216/) 和 [旅行规划](https://clarkliang.github.io/mini-atoms-projects/d33599d8-5a2f-4cf3-95ed-586ca390a4b3/)。
-
-```text
-https://clarkliang.github.io/mini-atoms-projects/<projectId>/
-```
-
-在[应用广场](https://clarkliang.github.io/mini-atoms-projects/)按名称、简介或项目 ID 搜索，点击卡片即可打开对应的应用。列表只读取公开网页里的标题和简介，浏览时不会运行卡片对应的应用代码。
-
-[![应用广场中的《纸间》和旅行规划卡片](docs/gallery.webp)](https://clarkliang.github.io/mini-atoms-projects/)
-
-<details>
-<summary>离线试用或在本机启动静态服务</summary>
-
-解压顶部的成品 ZIP，双击 `index.html` 即可离线试用。也可以在解压目录运行以下命令，再打开 [本地应用](http://127.0.0.1:3212/)。
-
-```bash
-python3 -m http.server 3212 --bind 127.0.0.1
-```
-
-</details>
-
-下图是脱离工作台后运行的同一份代码。两端都记录了 15 页，桌面端目标为 50 页，手机端目标为 20 页。
-
-<p align="center">
-  <img src="docs/zhijian/desktop.webp" width="71%" alt="独立运行的桌面版，已读 15 页，目标 50 页，进度 30%">
-  <img src="docs/zhijian/phone.webp" width="28%" alt="390 像素宽的移动版，已读 15 页，目标 20 页，进度 75%，操作按钮纵向排列">
-</p>
-
-<details>
-<summary>查看发布确认界面和应用地址</summary>
-
-发布前先核对选中的版本、目标仓库和四份文件。确认后源码会公开，发布管理口令仅由仓库所有者输入。
-
-<img src="docs/zhijian/publish.webp" width="440" alt="发布到 GitHub 前确认 v2 和目标仓库，管理口令输入框为空">
-
-再次发布同一版时，工作台会核对源码和网页。下图中「当前源码与远端一致」表示无需重复提交，可以直接复制地址或打开应用。
-
-<img src="docs/zhijian/published.webp" width="440" alt="发布回执显示《纸间》的项目专属地址，以及查看项目、复制地址和打开应用三个操作">
-
-</details>
-
-## 三分钟体验
-
-使用 Node.js 22.22.3 或兼容的新版本，项目基于 Next.js App Router、React 和 TypeScript。
+使用 Node.js 22.22.3 或兼容的新版本。在仓库根目录运行以下命令，打开 [本地工作台](http://127.0.0.1:3210)。
 
 ```bash
 npm ci
 npm run dev -- --port 3210
 ```
 
-访问 [本地工作台](http://127.0.0.1:3210)。首次体验无需创建配置文件。选择「纸间阅读」→「开始回放」→「增加目标切换」即可复现上面的两次迭代。也可以试试手写的 MORI 点单示例。
+| 想体验什么 | 从哪里开始 | 是否调用模型 |
+| --- | --- | --- |
+| 体验预览、版本切换和代码对比 | 默认首页选择「MORI 咖啡点单」→「体验示例」 | 否，载入预置源码 |
+| 查看真实模型生成过的两个版本 | 默认首页选择「纸间阅读」→「开始回放」 | 否，载入已保存的模型输出 |
+| 用自己的需求创建或修改应用 | [配置实时生成](#让-alex-生成新的应用)后，在输入框发送需求 | 是，使用服务端 API 额度 |
+| 打开别人分享的应用 | 在[应用广场](https://clarkliang.github.io/mini-atoms-projects/)搜索并点击卡片 | 否，无需本地安装 |
 
-[观看 34 秒 MORI 操作录屏](docs/demo.mp4) · [查看案例选择首页](docs/home.webp) · [测试与部署](#测试与部署)
-
-1. 在首页点「体验示例」。预置的 MORI 点单应用会在沙箱中打开，示例全程不调用模型。
-2. 给燕麦拿铁加两杯，合计 56 元。切到「代码」查看三个源文件，再回「预览」，杯数保持不变。
-3. 点「体验外带升级」载入第二份预置版本。手机上可以直接点「添加外带」。重新选择两杯，切换外带，合计 58 元。清空后合计归零。
-4. 打开「代码」，选择 `app.js` 并点「对比 v1」。绿色和红色分别标出新增与删除的行。点版本卡或用版本下拉菜单在 v1 和 v2 之间切换。
-5. 返回首页，在「我的项目」里可以重新打开、改名或删除项目。
-
-![MORI 示例的第二版，选择两杯外带](docs/workbench.webp)
+首次运行无需创建配置文件。想快速看懂工作台，可以先打开 MORI，在预览中操作一次，点「体验外带升级」，再打开「代码」对比两个版本。
 
 <details>
-<summary>查看外带包装费的代码变更</summary>
+<summary>查看默认首页和示例入口</summary>
 
-![MORI 两版 JavaScript 对比](docs/diff.webp)
+![默认首页提供预置示例、模型回放、导入源码和我的项目入口](docs/home.webp)
 
 </details>
 
-## 让 Alex 生成新的应用
+### 让 Alex 生成新的应用
 
-把 `.env.example` 复制为未跟踪的 `.env.local`，已有该文件时保留原文件。仅在服务端配置下表中的值，保存后重新启动服务。
+<details>
+<summary><strong>首次配置实时生成</strong> · 模型、访问码和费用控制</summary>
 
-| 变量 | 用途 |
+将 [`.env.example`](.env.example) 复制为根目录下的 `.env.local`。已有该文件时只更新对应项，保存后重启服务。
+
+| 变量 | 配置方式 |
 | --- | --- |
-| `AGENT_MODE` | 默认 sample。改为 live 可以使用模型，仍保留独立的免费示例入口 |
-| `OPENAI_API_KEY` | OpenAI 项目的 API 密钥 |
-| `OPENAI_MODEL` | 默认 gpt-5.4-mini，需支持 Chat Completions 和严格工具调用 |
-| `DEMO_ACCESS_CODE` | 实时生成访问码。用密码管理器生成 24–128 位独立随机口令，仅限字母、数字、短横线和下划线 |
-| `GITHUB_TOKEN` | 可选。细粒度令牌只选目标仓库，源码同步需 Contents 读写，核对站点配置需 Pages 读取权限 |
-| `ATOMS_GITHUB_REPO` | 可选。目标为自己拥有的公开仓库，格式为 `owner/mini-atoms-projects` |
-| `ATOMS_SYNC_CODE` | 可选。与生成访问码独立的发布管理口令，格式相同，只由仓库所有者使用 |
+| `AGENT_MODE` | 默认 `sample`，改为 `live` 开启实时生成 |
+| `OPENAI_API_KEY` | 服务端使用的 OpenAI 项目密钥 |
+| `OPENAI_MODEL` | 默认 `gpt-5.4-mini`。所选模型需支持 Chat Completions 和严格工具调用 |
+| `DEMO_ACCESS_CODE` | 自行生成 24–128 位随机访问码，仅使用字母、数字、短横线和下划线 |
 
-第一次发送需求时在对话框中输入 **生成访问码**。请勿向网页输入 OpenAI 或 GitHub 密钥。访问码只在当前页面的 React 状态中保留，刷新后重新输入。首页灵感按钮仅填入提示词，点击发送才请求模型。
+首次发送时只输入 `DEMO_ACCESS_CODE` 的值。访问码保留在当前页面内存中，刷新后需要重新输入。不要把 API 密钥填入工作台或提交到 Git。
 
-可以用以下需求检查真实生成能力。
+每次生成和修复都会发送需求、相关源码与诊断，可能消耗 API 额度。可在「设置」中关闭「启动报错后自动修复一次」。点击停止会中断当前请求，上游已产生的用量可能仍会计费。如果收到 `model_not_found`，请核对 API 项目权限和 `OPENAI_MODEL`，服务不会自动换模型重试。
 
-> 设计一个精致的个人阅读清单，内置六本书，支持按作者或书名搜索、收藏、只看收藏。没有搜索结果时显示清空筛选按钮。
+</details>
 
-再发送一条修改需求。
+1. **描述第一版。** 在首页输入功能、交互和样式要求，或点击灵感按钮填入示例。按 Enter 发送，Shift + Enter 换行。
+2. **检查生成结果。** 展开「工作过程」查看写入了哪些文件、预览是否启动、版本是否保存。在右侧直接点击按钮或填写表单验证功能。
+3. **继续修改。** 选定要修改的版本，在左侧说明哪些行为要保留、哪些要改变。例如「保留菜单和价格，增加外带选项。仅在有商品时收取一次包装费。」
 
-> 保留现有样式和搜索功能，为每本书添加阅读进度，顶部显示已读完的本数。
+![实时模式首页。选择灵感后需求会填入输入框，点击发送才请求模型](docs/platform/prompt.webp)
 
-点击「工作过程」检查模型实际写入的文件和预览结果。新版本在检查通过后才替换旧预览。实时生成会将需求、当前源码及相关诊断传给模型服务。每次请求都可能消耗 API 额度，工作台设置中可关闭自动修复。停止会中断客户端请求，无法保证撤回上游已产生的用量。
+[查看一次真实生成的工作台截图](docs/live.webp) · [查看发布后的项目源码](https://github.com/Clarkliang/mini-atoms-projects/tree/main/projects)
 
-如果出现 `model_not_found`，请使用相同项目的密钥核对可用模型列表和实际推理权限，再更新 `OPENAI_MODEL`。仅能读取某个模型的详情不足以证明能使用它生成代码。服务不会自动换模型重试。
+### 预览、对比和回看版本
 
-## 运行机制
+- **验证交互。** 在预览工具栏切换桌面、手机或全屏。切换设备或查看源码时，当前页面的输入和选择会保留。刷新预览或切换版本会重新运行应用。
+- **检查改动。** 在「代码」中选择文件，点击「对比 v1」查看相对父版本的变化。绿色表示新增，红色表示删除。可以复制当前文件，通过对话提出下一次修改。
+- **回到旧版。** 点击左侧版本卡或使用顶部版本菜单。回看不改动已保存的历史。实时模式下可以从旧版继续生成，形成新的分支。
+
+![代码对比视图。左侧选中版本 2，右侧选中 app.js，红绿行标明相对版本 1 的改动](docs/diff.webp)
+
+### 管理项目和迁移源码
+
+在首页的「我的项目」中可以重新打开、重命名或删除项目。刷新工作台会恢复最近保存的版本。项目历史只保存在当前浏览器，换设备或清理站点数据前，请先选中需要的版本，点击「导出」。
+
+导出的 JSON 只包含**当前版本的三份源码**。在默认首页点击「导入源码」，或在实时模式点击输入框旁的「＋」。核对内容后选择「信任并运行」，工作台会创建新项目，原项目的历史保持不变。
+
+<details>
+<summary>查看导入确认和项目列表</summary>
+
+左图是运行前的源码检查，右图展示导入结果。原项目已有 v2，导入的副本从 v1 开始。
+
+<p>
+  <img src="docs/platform/import.webp" width="49%" align="top" alt="导入源码前可检查文件名和三份源码，确认后运行">
+  <img src="docs/platform/projects.webp" width="49%" align="top" alt="我的项目中，原项目与导入的副本分别保留自己的版本号和管理入口">
+</p>
+
+</details>
+
+### 发布到应用广场
+
+启用发布后，工作台右上角会显示「发布」。默认模式下，这里显示的是 GitHub 源码链接。
+
+<details>
+<summary><strong>首次配置 GitHub 和 Pages</strong> · 仅发布者需要</summary>
+
+1. 准备公开仓库 `<owner>/mini-atoms-projects`，默认分支为 `main`。创建 `gh-pages` 分支，在根目录放置空的 `.nojekyll` 文件。工作台会保护已有的非 Mini Atoms 首页。
+2. 在仓库 **Settings → Pages** 选择 **Deploy from a branch → gh-pages → /(root)**，保留默认域名。工作台不会修改仓库设置。
+3. 在 `.env.local` 中补充以下配置，保存后重启服务。发布配置独立于模型配置。
+
+| 变量 | 配置方式 |
+| --- | --- |
+| `ATOMS_GITHUB_REPO` | 目标仓库全名，例如 `your-name/mini-atoms-projects` |
+| `GITHUB_TOKEN` | 只授权目标仓库的细粒度令牌，需 Contents 读写及 Pages 读取权限 |
+| `ATOMS_SYNC_CODE` | 独立的发布管理口令，格式与生成访问码相同，两个值必须不同 |
+
+发布弹窗只填写 `ATOMS_SYNC_CODE` 等号右侧的值。`/api/github/sync` 返回 401 时先核对该值。生成访问码和 GitHub 令牌都不能用作发布口令。
+
+</details>
+
+1. 选中已保存的版本，在「代码」中检查敏感信息。点击「发布」，核对目标仓库和文件，输入发布管理口令并确认。**源码和提交历史将公开。**
+2. 发布回执提供「打开应用」「复制地址」和「应用广场」。GitHub Pages 构建完成后，新卡片就会出现在首页。再次发布同一项目会更新原卡片，分享地址保持不变。
+3. 要分享所有成品，发送[应用广场链接](https://clarkliang.github.io/mini-atoms-projects/)。要分享单个应用，复制它的 `/<projectId>/` 地址。公开链接供访客运行应用，跨设备编辑需要导入源码。
+
+<p>
+  <img src="docs/zhijian/publish.webp" width="49%" align="top" alt="发布前核对目标公开仓库、版本、文件和发布管理口令">
+  <img src="docs/zhijian/published.webp" width="49%" align="top" alt="发布回执提供查看项目、复制地址、打开应用和进入应用广场的入口">
+</p>
+
+<details>
+<summary>查看应用广场和独立应用示例</summary>
+
+广场支持按名称、简介和项目 ID 搜索。点击下图进入线上列表，也可直接打开[旅行规划](https://clarkliang.github.io/mini-atoms-projects/d33599d8-5a2f-4cf3-95ed-586ca390a4b3/)或[阅读进度应用](https://clarkliang.github.io/mini-atoms-projects/1c352053-bfdd-4d20-8c0d-cb6463399216/)。
+
+[![应用广场展示已发布应用的封面、名称和简介](docs/gallery.webp)](https://clarkliang.github.io/mini-atoms-projects/)
+
+[下载一个完整的静态应用示例](https://raw.githubusercontent.com/Clarkliang/mini-atoms/main/docs/zhijian/zhijian.zip)。解压后双击 `index.html` 即可独立运行，也可以把 `source.json` 导入工作台。
+
+</details>
+
+## 概要设计
+
+### 整体架构
+
+Mini Atoms 面向**可在浏览器独立运行的单页应用**。生成目标限定为 HTML 片段、CSS 和 JavaScript 三个虚拟文件，省去每次生成后安装依赖、编译和启动项目服务的等待。相应地，生成的应用不能安装 npm 依赖或运行自定义后端。
+
+![系统架构图。实时生成经 Next.js 访问模型，浏览器完成合并、沙箱检查和事务保存，用户确认后才由发布接口写入 GitHub](docs/platform/architecture.svg)
+
+- **浏览器负责项目状态。** [Studio](src/components/Studio.tsx) 管理对话、选中的版本和任务状态。[Runner](src/lib/runner.ts) 把示例、回放、导入和实时生成都转换成同一种文件变更，因此四个入口共用预览、保存和版本对比逻辑。
+- **Next.js 负责外部调用。** [生成接口](src/app/api/agent/route.ts)和[发布接口](src/app/api/github/sync/route.ts)分别验证口令。OpenAI 密钥和 GitHub 令牌只在服务端使用。模型不能直接操作终端、磁盘或 GitHub。
+- **GitHub 负责公开交付。** [源码分支](https://github.com/Clarkliang/mini-atoms-projects/tree/main/projects)保留可审阅、可导入的文件，[站点分支](https://github.com/Clarkliang/mini-atoms-projects/tree/gh-pages)托管独立应用和广场。访客访问静态页面时不需要模型或工作台服务。
+
+### 智能体如何修改已有应用
+
+每次修改时，工作台把本轮需求、选定版本的完整源码和可选诊断交给 `POST /api/agent`。模型只需这些上下文就能从任一历史版本继续修改，无需重放整段聊天。服务端要求模型调用一次 `write_files`，校验返回的结构化变更后交给浏览器。
+
+| 阶段 | 协议和约束 | 设计考虑 |
+| --- | --- | --- |
+| 首次生成 | 必须提交 `html`、`css`、`js` 三个文件及摘要 | 保证首版有完整的运行输入 |
+| 后续修改 | 只提交有变化的文件，每个文件提供完整新内容。若只返回 `css`，原 HTML 和 JS 原样保留 | 省去无关文件的重复输出，也避免按行应用补丁时定位失败 |
+| 合并校验 | 服务端和工作台都检查文件名、重复项和长度。单个文件最多 40,000 个字符 | 拒绝非法路径、重复写入和缺少页面主体的结果 |
+
+[工作台调度器](src/lib/workspace.ts)始终在所选版本的副本上合并。它把新内容放入隐藏的候选 iframe，旧预览继续可用。**候选页面通过启动检查，且本地保存事务提交成功后，界面才切换到新版本。**
+
+### 预览隔离与失败恢复
+
+[预览器](src/lib/preview.ts)用 `srcdoc` 构造页面，iframe 只授予 `allow-scripts`。内容安全策略限制资源加载。接收启动消息时，工作台同时检查消息是否来自当前 iframe、`origin` 是否为 `"null"`，以及随机 ID 是否匹配。页面在 DOM 就绪约 400 毫秒后检查基础内容，工作台最多等待 3 秒。
+
+| 情况 | 工作台行为 |
+| --- | --- |
+| 首次启动报错 | 实时模式且启用自动修复时，把失败草稿和诊断交给模型，最多再试一次 |
+| 启动超时、停止生成或修复失败 | 保留上次成功版本。取消通过 `AbortController` 中止请求，任务编号避免迟到响应覆盖界面 |
+| 启动后操作报错 | 提示用户。实时模式下可手动选择「带诊断修复」，不自动追加模型调用 |
+| 本地保存失败 | 释放候选页面，保留可导出的内存草稿。进入保存阶段后不允许取消提交 |
+
+启动检查只能发现部分加载和脚本错误，仍需人工验证业务行为。iframe 也无法提供独立的进程、CPU 或内存配额，因此只导入和发布可信代码。
+
+### 项目、版本与并发写入
+
+[IndexedDB 存储层](src/lib/project-store.ts)把项目和快照分开保存。项目记录 `headId` 和 `revision`，每个快照记录 `parentId`、版本号、完整源码、摘要和来源。原始对话只留在当前页面内存中。
 
 ```text
-用户需求 + 选定版本
-  → POST /api/agent 验证口令与请求
-  → 模型调用 write_files
-  → 校验文件名与内容，按文件合并到副本
-  → 候选 iframe 启动
-      ├─ 通过 → IndexedDB 事务保存 → 切换预览
-      ├─ 启动错误 → 可选一次带诊断的修复
-      └─ 超时、取消、最终失败 → 保留旧版本
+v1 ──┬── v2    第一次修改
+     └── v3    回看 v1 后再次修改，当前 head 指向 v3
 ```
 
-| 模块 | 设计 |
+- **历史与当前选择分离。** 单纯回看 v1 不改变 `headId`。从 v1 创建 v3 后，v2 仍可打开，v3 的[代码差异](src/lib/line-diff.ts)与 v1 比较。完整快照占用更多本地空间，换来独立恢复和直接比较。
+- **同一事务校验并写入。** 保存时核对预期 `revision` 和父版本归属，再新增快照、更新项目指针。如果另一个标签页已先保存，旧页面的写入会中止，避免静默覆盖。
+
+### 公开发布与一致性
+
+[发布客户端](src/lib/github-sync.ts)在用户确认后发送选定版本、项目 ID、目标仓库和上次同步的目录标识。发布服务分两步执行。
+
+1. **同步源码到 `main`。** 比较 `projects/<projectId>/` 的 Git 目录 SHA。文件一致时复用已有提交，远端目录与本地记录冲突时停止。正常提交包含 `index.html`、`styles.css`、`app.js` 和可重新导入的 `source.json`。
+2. **部署到 `gh-pages`。** [页面打包器](src/lib/pages-document.ts)把应用放入单文件沙箱，允许脚本和本地表单事件。[广场生成器](src/lib/pages-gallery.ts)从公开网页提取标题和简介，按项目 ID 去重。应用入口和广场首页在同一次提交中更新，分支只允许快进。
+
+**源码同步成功后才尝试部署。** 若网页部署失败，工作台仍保留源码回执。重新发布同一版本即可补齐网页，避免重复提交源码。直接推送 `main` 只更新源码。
+
+### 测试与部署
+
+| 验证目标 | 可复现的测试 |
 | --- | --- |
-| [模型接口](src/app/api/agent/route.ts) | 首次要求 HTML 片段、CSS 和 JS，后续只替换改动文件。模型无终端、文件系统或发布权限 |
-| [预览](src/lib/preview.ts) | 采用 sandbox 仅允许脚本的 iframe，CSP 限制外部资源，消息检查来源与随机 ID。通过约 400 毫秒的启动检查，超时约 3 秒 |
-| [工作台](src/lib/workspace.ts) | 新旧预览分离，取消和失败均不覆盖当前版本。选中旧版本继续编辑会生成分支，原有版本保留 |
-| [项目存储](src/lib/project-store.ts) | IndexedDB 中分别存项目和完整版本，使用 revision 检测跨窗口写入冲突。刷新恢复最新成功保存的版本 |
-| [版本对比](src/lib/line-diff.ts) | 与所选版本的父版本逐行比较，保留新旧行号。评分矩阵超过约 1 MiB 时将中间差异整段显示为替换 |
-| [发布接口](src/app/api/github/sync/route.ts) | 核对口令、公开仓库和源码目录，确认源码后将应用和列表一起提交到 Pages 分支。并发写入时不强推 |
-| [应用广场](src/lib/pages-gallery.ts) | 按项目 ID 去重，复用内容未变的卡片，从已发布的网页补齐缺失条目，移除失效链接。访客无需调用 GitHub API |
-| [在线应用](src/lib/pages-document.ts) | 将 HTML、CSS 和 JS 打包到同一个静态文件。每个应用在沙箱 iframe 中运行，允许脚本及本地表单事件，不授予同源权限 |
+| 首次生成、增量修改、修复和取消 | [生成接口测试](tests/agent.test.mjs) · [工作台端到端测试](tests/generation.e2e.mjs) |
+| 沙箱隔离、旧版分支、跨窗口冲突、保存失败 | [浏览器测试](tests/workspace.browser.mjs) |
+| 重复发布、远端冲突、网页与列表一起提交 | [发布测试](tests/github.test.mjs) · [广场测试](tests/gallery.browser.mjs) · [独立网页测试](tests/pages.browser.mjs) |
 
-源码和摘要保存在当前浏览器。原始聊天文本只在本次页面中保留，刷新后只剩版本记录。切换预览设备和查看代码不会重载 iframe，切换版本或刷新会重置运行中的数据。工作台编辑链接依赖当前浏览器的 IndexedDB，发布后的 Pages 链接可以直接分享。
+[持续集成](.github/workflows/ci.yml)使用真实浏览器和模拟的模型、GitHub 接口。测试无需密钥，不验证外部账号权限或可用额度。
 
-## 导出和公开发布
+<details>
+<summary>运行类型检查、单元测试和端到端测试</summary>
 
-**本地发布时用哪个口令？** 在「发布到 GitHub」中，只粘贴项目根目录 `.env.local` 里 `ATOMS_SYNC_CODE=` 右侧的值。生成访问码 `DEMO_ACCESS_CODE` 仅用于生成和修改应用。若 `/api/github/sync` 返回 401，说明本地口令校验未通过，请核对输入。修改配置后需重启服务。请勿将 `GITHUB_TOKEN` 或 `OPENAI_API_KEY` 填入页面。
-
-- 「导出」提供单个版本的源码 JSON。在首页点 + 选择文件，核对后导入，走相同的启动检查。只导入可信代码。
-- GitHub 发布完全手动。确认后将选定版本的 `index.html`、`styles.css`、`app.js`、`source.json` 写入 `projects/<projectId>/`。前面三个文件可供代码审阅，最后一个可重新导入工作台。
-- 目标仓库需公开，默认分支为 `main`。若仓库无分支，首次确认发布会先尝试新建 README，再提交项目文件。远端目录有冲突时停止，不做双向合并。
-- 首次配置自己的站点时，创建 `gh-pages` 分支并在根目录放置空的 `.nojekyll` 文件。在 **Settings → Pages** 选择 **Deploy from a branch → gh-pages → /(root)**，保留默认域名。工作台不会修改仓库设置。
-- 每次从工作台确认发布时，服务先同步源码，再更新对应的网页和应用广场。若仅源码成功，核对 Pages 配置及权限后重新发布同一版即可补齐网页。内容一致时不会重复提交。直接推送 `main` 分支只更新源码。若根目录已有其他站点，请先备份并迁移，工作台会拒绝覆盖非 Mini Atoms 首页。
-- 提交使用令牌所属账号的公开用户名与 GitHub noreply 邮箱。工作台在本地保存已发布版本和对应的 Git 目录标识，刷新后仍能识别该版本。每次发布都需重新输入管理口令。
-- **发布的源码与历史可被任何人查看。** 先审阅生成内容，确认不存在隐私资料、密钥和内部信息。凭据检测只能拦截部分常见格式。避免自动执行该仓库的生成代码。下载后在沙箱外运行不具有工作台的隔离措施。
-
-## 测试与部署
+在执行过 `npm ci` 的仓库根目录运行以下命令。已有浏览器时可设置 `CHROME_PATH`，跳过安装 Chromium。
 
 ```bash
 npm run typecheck
@@ -194,19 +216,33 @@ npm run test:browser
 npm run test:e2e
 ```
 
-可用环境变量 `CHROME_PATH` 指定已有浏览器可执行文件。接口测试模拟外部服务，浏览器测试验证沙箱、并发写入、故障恢复和项目管理。端到端测试启动独立端口，覆盖点单流程、模拟模型首次生成和二次修改、报错修复、取消、重试、模拟发布与导入。测试无需真实密钥，无法证明外部账号权限或收费额度可用。
+</details>
 
-**Vercel 公开演示**使用 [vercel.json](vercel.json) 中的 `npm run build:demo` 生成静态目录 `out/`。构建只识别页面扩展名，排除两条 `route.ts` 接口，不需要任何环境密钥。可以在 Vercel 导入仓库，保持构建命令与输出目录不变。也可以在 macOS 或 Linux 上本地检查静态站点。
+<details>
+<summary>部署完整工作台或构建无密钥的静态演示</summary>
+
+**完整工作台**需要 Node.js 服务。配置服务端环境变量后执行以下命令。
+
+```bash
+npm run build
+npm start -- --port 3210
+```
+
+实时生成接口在单个 Node.js 实例内同一时间允许一个任务，每分钟最多 6 次模型请求。多实例对外开放前，还需要统一身份验证、跨实例限流和预算控制。
+
+**静态演示**保留示例、回放和本地版本功能，构建时排除两个服务端接口。[Vercel 配置](vercel.json)使用该构建方式。也可在 macOS 或 Linux 本地运行。
 
 ```bash
 npm run build:demo
 python3 -m http.server 3211 --bind 127.0.0.1 --directory out
 ```
 
-在另一个终端执行 `STUDIO_URL=http://127.0.0.1:3211 node --test --test-concurrency=1 tests/demo.e2e.mjs tests/studio.e2e.mjs`，验证两个案例及无 API 调用。
+在另一个终端运行以下命令可验证演示流程不访问 API。
 
-**完整服务**使用 `npm run build` 后执行 `npm start -- --port 3210`。本地服务按配置决定是否启用实时生成与 GitHub 写入。当前单实例限制为一次一个任务、每分钟最多 6 次模型请求，无法跨实例保证总预算。对外开放前需要网关限速、身份验证和成本控制。
+```bash
+STUDIO_URL=http://127.0.0.1:3211 node --test --test-concurrency=1 tests/demo.e2e.mjs tests/studio.e2e.mjs
+```
 
-**边界**　仅支持浏览器原生前端代码。启动检查不能证明业务逻辑正确。iframe 无法提供进程、CPU、内存或全部导航隔离。不可用于运行任意不可信的后端代码、安装生成项目依赖或托管公共程序。
+</details>
 
 [视觉素材与来源](docs/visuals.md)

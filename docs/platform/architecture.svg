@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 566" width="1120" height="566" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">Mini Atoms 的生成、验证与发布路径</title>
+  <desc id="desc">浏览器经 Next.js 请求模型生成文件。浏览器合并文件，在独立 iframe 中验证，成功后保存版本并切换预览。用户确认后经发布接口将源码、应用和应用列表提交到 GitHub。</desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; fill: #192c30 }
+      .label { font-size: 17px; font-weight: 600 }
+      .title { font-size: 23px; font-weight: 650 }
+      .detail { font-size: 17px; fill: #455c62 }
+      .endpoint { font-family: "SFMono-Regular", Consolas, monospace; font-weight: 600; font-size: 20px }
+      .num { font-size: 19px; fill: #fff; font-weight: 700; text-anchor: middle }
+      .step { font-size: 22px; font-weight: 700; text-anchor: middle }
+      .green { fill:#196e60 }
+      .blue { fill:#345eaa }
+      .amber { fill:#965322 }
+      .panel { fill: #fff; stroke: #d5dfe1; stroke-width: 1.4 }
+      .arrow { fill:none; stroke: #647980; stroke-width: 2.2; marker-end: url(#end); stroke-linecap: round }
+    </style>
+    <marker id="end" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto">
+      <path d="M0 0L6 3.5 0 7Z" fill="#647980"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="566" rx="21" fill="#f4f7f7"/>
+  <path d="M66 86V471" stroke="#d3ddde" stroke-dasharray="5 6" stroke-width="2"/>
+  <g transform="translate(0 20)">
+    <circle cx="66" cy="55" r="23" fill="#345eaa"/>
+    <text x="66" y="62" class="num">01</text>
+    <rect x="22" y="83" width="88" height="49" fill="#f4f7f7"/>
+    <text x="66" y="113" class="step blue">生成</text>
+    <rect x="132" width="280" height="152" rx="15" class="panel"/>
+    <text x="154" y="34" class="label blue">浏览器 · React</text>
+    <text x="154" y="73" class="title">对话工作台</text>
+    <text x="154" y="106" class="detail">本轮需求、所选版本源码</text>
+    <text x="154" y="131" class="detail">修复时附上错误诊断</text>
+    <path d="M422 62h35" class="arrow"/><path d="M457 90h-35" class="arrow"/>
+    <rect x="469" width="295" height="152" rx="15" class="panel"/>
+    <text x="491" y="34" class="label blue">Next.js · 生成接口</text>
+    <text x="491" y="73" class="endpoint">POST /api/agent</text>
+    <text x="491" y="106" class="detail">验证生成访问码、限制请求</text>
+    <text x="491" y="131" class="detail">检查文件名、数量和长度</text>
+    <path d="M774 62h35" class="arrow"/><path d="M809 90h-35" class="arrow"/>
+    <rect x="821" width="279" height="152" rx="15" class="panel"/>
+    <text x="843" y="34" class="label blue">OpenAI · 模型服务</text>
+    <text x="843" y="73" class="endpoint">write_files</text>
+    <text x="843" y="106" class="detail">返回变更摘要和文件内容</text>
+    <text x="843" y="131" class="detail">无本地写入或发布权限</text>
+  </g>
+  <g transform="translate(0 198)">
+    <circle cx="66" cy="64" r="23" fill="#196e60"/>
+    <text x="66" y="71" class="num">02</text>
+    <rect x="22" y="92" width="88" height="49" fill="#f4f7f7"/>
+    <text x="66" y="122" class="step green">验证</text>
+    <rect x="132" width="968" height="170" rx="15" fill="#e4f3ed" stroke="#bddfd1" stroke-width="1.4"/>
+    <text x="154" y="36" class="label green">浏览器 · 工作台调度</text>
+    <text x="1078" y="36" text-anchor="end" class="detail">预置示例、模型回放和源码导入从这里开始</text>
+    <rect x="153" y="55" rx="11" width="191" height="92" fill="white"/>
+    <text x="248" y="91" text-anchor="middle" class="title">合并文件</text>
+    <text x="248" y="124" text-anchor="middle" class="detail">在副本上修改</text>
+    <path d="M356 101h25" class="arrow"/>
+    <rect x="393" y="55" rx="11" width="191" height="92" fill="white"/>
+    <text x="488" y="91" text-anchor="middle" class="title">检查启动</text>
+    <text x="488" y="124" text-anchor="middle" class="detail">独立 iframe</text>
+    <path d="M596 101h25" class="arrow"/>
+    <rect x="633" y="55" rx="11" width="191" height="92" fill="white"/>
+    <text x="728" y="91" text-anchor="middle" class="title">保存版本</text>
+    <text x="728" y="124" text-anchor="middle" class="detail">IndexedDB 事务</text>
+    <path d="M836 101h25" class="arrow"/>
+    <rect x="873" y="55" rx="11" width="205" height="92" fill="white"/>
+    <text x="975" y="91" text-anchor="middle" class="title">切换预览</text>
+    <text x="975" y="124" text-anchor="middle" class="detail">成功后释放旧页面</text>
+  </g>
+  <g transform="translate(0 394)">
+    <circle cx="66" cy="55" r="23" fill="#965322"/>
+    <text x="66" y="62" class="num">03</text>
+    <rect x="22" y="83" width="88" height="49" fill="#f4f7f7"/>
+    <text x="66" y="113" class="step amber">发布</text>
+    <rect x="132" width="280" height="152" rx="15" class="panel"/>
+    <text x="154" y="34" class="label amber">浏览器 · 人工确认</text>
+    <text x="154" y="73" class="title">选择已保存的版本</text>
+    <text x="154" y="106" class="detail">审阅源码、确认公开仓库</text>
+    <text x="154" y="131" class="detail">输入独立的发布管理口令</text>
+    <path d="M422 76h35" class="arrow"/>
+    <rect x="469" width="295" height="152" rx="15" class="panel"/>
+    <text x="491" y="34" class="label amber">Next.js · 发布接口</text>
+    <text x="491" y="73" class="endpoint">POST /api/github/sync</text>
+    <text x="491" y="106" class="detail">核对口令、目标仓库与版本</text>
+    <text x="491" y="131" class="detail">先同步源码，再更新站点</text>
+    <path d="M774 76h35" class="arrow"/>
+    <rect x="821" width="279" height="152" rx="15" class="panel"/>
+    <text x="843" y="34" class="label amber">GitHub · 公开仓库</text>
+    <text x="843" y="73" class="title">源码与在线应用</text>
+    <text x="843" y="106" class="detail">main · 可导入的项目源码</text>
+    <text x="843" y="131" class="detail">gh-pages · 应用与广场</text>
+  </g>
+</svg>
