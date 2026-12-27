@@ -1,8 +1,8 @@
 # Mini Atoms
 
-**[线上工作台 ↗](https://clarkliang.github.io/mini-atoms/)** · **[应用广场 ↗](https://clarkliang.github.io/mini-atoms-projects/)** · [使用介绍](#使用介绍) · [概要设计](#概要设计)
+**[线上工作台](https://clarkliang.github.io/mini-atoms/)** · **[应用广场](https://clarkliang.github.io/mini-atoms-projects/)** · [使用介绍](#使用介绍) · [概要设计](#概要设计)
 
-无需口令即可在工作台点「体验示例」试用，或在应用广场直接打开已发布的作品。
+在工作台点击「体验示例」，或在应用广场打开已发布的作品，都无需口令。
 
 ## 项目介绍
 
