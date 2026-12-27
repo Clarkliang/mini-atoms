@@ -1,12 +1,70 @@
 # Mini Atoms
 
-Mini Atoms 是一个用对话创建和迭代单页应用的工作台。AI 工程师 Alex 通过工具调用写入 HTML、CSS 和 JavaScript。你可以在同一页面运行应用、检查每一版改动，再决定是否公开源码。
+Mini Atoms 让你用对话生成网页应用，在沙箱里试用和修改，再将选定版本部署为独立网页。下面以每日阅读应用 **《纸间》** 为例。
 
-[观看 34 秒工作台演示](docs/demo.mp4) · [查看真实生成案例](#真实生成案例) · [接入模型](#让-alex-生成新的应用) · [测试与部署](#测试与部署)
+**[下载《纸间》成品 ZIP](https://raw.githubusercontent.com/Clarkliang/mini-atoms/main/docs/zhijian/zhijian.zip)** · [查看最终效果](#3-本地部署) · [查看生成的源码](https://github.com/Clarkliang/mini-atoms-projects/tree/71deba2886c2bee6dec98e4c9c8a44def47bac16/projects/1c352053-bfdd-4d20-8c0d-cb6463399216) · [运行工作台](#三分钟体验) · [接入模型](#让-alex-生成新的应用)
 
-**公开演示**提供两个可操作的案例。MORI 是手写点单示例，《纸间》回放两次真实模型生成的源码。需求和摘要经过精简。浏览器在沙箱中执行代码，支持交互、版本对比和导出，全程无需登录或调用模型。**本地实时模式**支持任意需求、模型改写、启动报错修复与手动发布。
+解压后双击 `index.html` 即可试用，无需安装依赖或配置密钥。前两步回放了 `gpt-5.4-mini` 实际生成的两个版本，需求和摘要经过精简。
 
-![Mini Atoms 首页](docs/home.webp)
+## 1. 生成第一版，直接试用
+
+> 做一个叫「纸间」的每日阅读进度应用。目标 30 页，每次记录 5 页，可以撤销。用暖色纸张和手绘书堆做插画。
+
+AI 工程师 Alex 通过 `write_files` 写入 HTML、CSS 和 JavaScript。沙箱启动检查通过后，连续点三次右侧的「读了 5 页」，已读 **15 / 30 页，进度 50%**。
+
+![纸间第一版。左侧展开了工作过程和三个文件，右侧预览显示已读 15 页、进度 50%](docs/zhijian/v1.webp)
+
+<details>
+<summary>查看实时模式下的需求输入界面</summary>
+
+![在 Mini Atoms 首页输入阅读目标、记录方式和插画风格](docs/zhijian/prompt.webp)
+
+</details>
+
+## 2. 继续修改，让阅读目标可以切换
+
+> 增加 20、30、50 页三种阅读目标。切换时保留已读页数，进度条最多显示 100%。
+
+第二版新增了三个目标按钮。换版会重启预览，在 v2 中重新记录 15 页，再把目标从 30 页改为 20 页。已读页数不变，进度从 **50% 变成 75%**。
+
+![纸间第二版。左侧保留了两张版本卡，右侧选中 20 页目标并显示 75%](docs/zhijian/v2.webp)
+
+<details>
+<summary>查看「代码 → 对比 v1」和实时生成记录</summary>
+
+选择 `index.html`，点「对比 v1」即可看到新增的目标按钮和更新的进度字段。点击左侧版本卡可以回到第一版。
+
+![代码对比用绿色标出新增的三个目标按钮，红色标出被替换的固定目标](docs/zhijian/changes.webp)
+
+[查看第二轮实时生成时的原始截图](docs/live.webp)
+
+</details>
+
+## 3. 本地部署
+
+在启用 GitHub 同步的工作台里选中 v2，点「发布」并确认目标仓库。[这次提交](https://github.com/Clarkliang/mini-atoms-projects/commit/71deba2886c2bee6dec98e4c9c8a44def47bac16)包含 `index.html`、`styles.css`、`app.js` 和可供工作台重新导入的 `source.json`。GitHub 保存源码，网页由本机静态服务提供。
+
+解压顶部的成品 ZIP，在 `index.html` 所在目录运行以下命令，再打开 [本地应用](http://127.0.0.1:3212/)。
+
+```bash
+python3 -m http.server 3212 --bind 127.0.0.1
+```
+
+下图是脱离工作台后运行的同一份代码。两端都记录了 15 页，桌面端目标为 50 页，手机端目标为 20 页。
+
+<p align="center">
+  <img src="docs/zhijian/desktop.webp" width="71%" alt="独立运行的桌面版，已读 15 页，目标 50 页，进度 30%">
+  <img src="docs/zhijian/phone.webp" width="28%" alt="390 像素宽的移动版，已读 15 页，目标 20 页，进度 75%，操作按钮纵向排列">
+</p>
+
+<details>
+<summary>查看发布前的文件和目标仓库确认界面</summary>
+
+发布前先核对选中的版本、目标仓库和四份文件。确认后源码会公开，发布管理口令仅由仓库所有者输入。
+
+<img src="docs/zhijian/publish.webp" width="440" alt="发布到 GitHub 前确认 v2 和目标仓库，管理口令输入框为空">
+
+</details>
 
 ## 三分钟体验
 
@@ -17,7 +75,9 @@ npm ci
 npm run dev -- --port 3210
 ```
 
-访问 [本地工作台](http://127.0.0.1:3210)。首次体验无需创建配置文件。
+访问 [本地工作台](http://127.0.0.1:3210)。首次体验无需创建配置文件。选择「纸间阅读」→「开始回放」→「增加目标切换」即可复现上面的两次迭代。也可以试试手写的 MORI 点单示例。
+
+[观看 34 秒 MORI 操作录屏](docs/demo.mp4) · [查看案例选择首页](docs/home.webp) · [测试与部署](#测试与部署)
 
 1. 在首页点「体验示例」。预置的 MORI 点单应用会在沙箱中打开，示例全程不调用模型。
 2. 给燕麦拿铁加两杯，合计 56 元。切到「代码」查看三个源文件，再回「预览」，杯数保持不变。
@@ -33,14 +93,6 @@ npm run dev -- --port 3210
 ![MORI 两版 JavaScript 对比](docs/diff.webp)
 
 </details>
-
-## 真实生成案例
-
-《纸间》由 `gpt-5.4-mini` 通过两次 `write_files` 工具调用生成。第一轮实现每日阅读计数、撤销和完成提示，第二轮增加 20、30、50 页三档目标。只将第二版同步到了[公开项目目录](https://github.com/Clarkliang/mini-atoms-projects/tree/71deba2886c2bee6dec98e4c9c8a44def47bac16/projects/1c352053-bfdd-4d20-8c0d-cb6463399216)。
-
-在公开版首页选「纸间阅读」，点「开始回放」，再点「增加目标切换」。连续点五次「读了 5 页」，再把目标从 30 改为 20 页。已读数保留 25，进度显示 100%。改为 50 页后进度应为 50%，点「撤销」后变为 40%。也可以在公开项目目录下载 `source.json` 并导入，单独复现第二版。
-
-[查看双轮生成截图](docs/live.webp) · [查看 GitHub 提交](https://github.com/Clarkliang/mini-atoms-projects/commit/71deba2886c2bee6dec98e4c9c8a44def47bac16)
 
 ## 让 Alex 生成新的应用
 
