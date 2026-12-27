@@ -1,10 +1,12 @@
 # Mini Atoms
 
-Mini Atoms 让你用对话生成网页应用，在沙箱里试用和修改，再将选定版本部署为独立网页。下面以每日阅读应用 **《纸间》** 为例。
+**[在线体验《纸间》 ↗](https://clarkliang.github.io/mini-atoms-projects/)**　手机和电脑均可直接打开，无需登录或配置密钥。
 
-**[下载《纸间》成品 ZIP](https://raw.githubusercontent.com/Clarkliang/mini-atoms/main/docs/zhijian/zhijian.zip)** · [查看最终效果](#3-本地部署) · [查看生成的源码](https://github.com/Clarkliang/mini-atoms-projects/tree/71deba2886c2bee6dec98e4c9c8a44def47bac16/projects/1c352053-bfdd-4d20-8c0d-cb6463399216) · [运行工作台](#三分钟体验) · [接入模型](#让-alex-生成新的应用)
+试着连点三次「读了 5 页」，再把目标从 30 页切到 20 页。已读页数保持在 15 页，进度会从 **50%** 变为 **75%**。刷新页面即可重新体验。
 
-解压后双击 `index.html` 即可试用，无需安装依赖或配置密钥。前两步回放了 `gpt-5.4-mini` 实际生成的两个版本，需求和摘要经过精简。
+[下载成品 ZIP](https://raw.githubusercontent.com/Clarkliang/mini-atoms/main/docs/zhijian/zhijian.zip) · [查看生成的源码](https://github.com/Clarkliang/mini-atoms-projects/tree/71deba2886c2bee6dec98e4c9c8a44def47bac16/projects/1c352053-bfdd-4d20-8c0d-cb6463399216) · [查看部署步骤](#3-部署到-github-pages) · [运行工作台](#三分钟体验) · [接入模型](#让-alex-生成新的应用)
+
+Mini Atoms 让你用对话生成网页应用，在沙箱里试用和修改，再将选定版本部署为独立网页。下面以每日阅读应用《纸间》为例，回放 `gpt-5.4-mini` 实际生成的两个版本。需求和摘要经过精简。
 
 ## 1. 生成第一版，直接试用
 
@@ -40,15 +42,22 @@ AI 工程师 Alex 通过 `write_files` 写入 HTML、CSS 和 JavaScript。沙箱
 
 </details>
 
-## 3. 本地部署
+## 3. 部署到 GitHub Pages
 
-在启用 GitHub 同步的工作台里选中 v2，点「发布」并确认目标仓库。[这次提交](https://github.com/Clarkliang/mini-atoms-projects/commit/71deba2886c2bee6dec98e4c9c8a44def47bac16)包含 `index.html`、`styles.css`、`app.js` 和可供工作台重新导入的 `source.json`。GitHub 保存源码，网页由本机静态服务提供。
+1. **同步源码。** 在工作台选中 v2，点「发布」并确认目标仓库。[这次提交](https://github.com/Clarkliang/mini-atoms-projects/commit/71deba2886c2bee6dec98e4c9c8a44def47bac16)保存了三个网页文件和供工作台重新导入的 `source.json`。
+2. **发布网页。** 审阅代码后，将 `index.html`、`styles.css` 和 `app.js` 原样复制到 [`gh-pages` 分支](https://github.com/Clarkliang/mini-atoms-projects/tree/gh-pages)根目录，添加空的 `.nojekyll` 文件。在仓库的 **Settings → Pages** 中确认发布来源为 `gh-pages` 分支的 `/(root)`。
+3. **[打开《纸间》](https://clarkliang.github.io/mini-atoms-projects/)**。页面直接在浏览器中运行，无需启动工作台，也不会调用模型。后续同步源码不会自动覆盖演示，更新网站时需将选定版本的网页文件提交到 `gh-pages`。
 
-解压顶部的成品 ZIP，在 `index.html` 所在目录运行以下命令，再打开 [本地应用](http://127.0.0.1:3212/)。
+<details>
+<summary>离线试用或在本机启动静态服务</summary>
+
+解压顶部的成品 ZIP，双击 `index.html` 即可离线试用。也可以在解压目录运行以下命令，再打开 [本地应用](http://127.0.0.1:3212/)。
 
 ```bash
 python3 -m http.server 3212 --bind 127.0.0.1
 ```
+
+</details>
 
 下图是脱离工作台后运行的同一份代码。两端都记录了 15 页，桌面端目标为 50 页，手机端目标为 20 页。
 
@@ -150,7 +159,7 @@ npm run dev -- --port 3210
 
 - 「导出」提供单个版本的源码 JSON。在首页点 + 选择文件，核对后导入，走相同的启动检查。只导入可信代码。
 - GitHub 发布完全手动。确认后将选定版本的 `index.html`、`styles.css`、`app.js`、`source.json` 写入 `projects/<projectId>/`。前面三个文件可供代码审阅，最后一个可重新导入工作台。
-- 目标仓库需公开，默认分支为 main。若仓库无分支，首次确认发布会先尝试新建 README，再提交项目文件。后续有改动时，每次产生一个项目提交。相同内容重试不重复提交，远端目录有冲突时停止。发布不会创建网站或双向合并远端内容。
+- 目标仓库需公开，默认分支为 `main`。若仓库无分支，首次确认发布会先尝试新建 README，再提交项目文件。后续有改动时，每次产生一个项目提交。相同内容重试不重复提交，远端目录有冲突时停止。工作台只向 `main` 同步源码，不做双向合并。网站部署请参考[《纸间》的 GitHub Pages 配置](#3-部署到-github-pages)。
 - 提交使用令牌所属账号的公开用户名与 GitHub noreply 邮箱。工作台在本地保存已发布版本和对应的 Git 目录标识，刷新后仍能识别该版本。每次发布都需重新输入管理口令。
 - **发布的源码与历史可被任何人查看。** 先审阅生成内容，确认不存在隐私资料、密钥和内部信息。凭据检测只能拦截部分常见格式。避免自动执行该仓库的生成代码。下载后在沙箱外运行不具有工作台的隔离措施。
 
