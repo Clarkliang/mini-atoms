@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 566" width="1120" height="566" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">Mini Atoms 的生成、验证与发布路径</title>
-  <desc id="desc">浏览器经 Next.js 请求模型生成文件。浏览器合并文件，在独立 iframe 中验证，成功后保存版本并切换预览。用户确认后经发布接口将源码、应用和应用列表提交到 GitHub。</desc>
+  <desc id="desc">GitHub Pages 工作台通过 Render API 请求模型生成文件。浏览器合并文件，在独立 iframe 中验证，成功后保存版本并切换预览。用户确认后经发布接口将源码、应用和应用列表提交到 GitHub。</desc>
   <defs>
     <style>
       text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; fill: #192c30 }
@@ -28,13 +28,13 @@
     <rect x="22" y="83" width="88" height="49" fill="#f4f7f7"/>
     <text x="66" y="113" class="step blue">生成</text>
     <rect x="132" width="280" height="152" rx="15" class="panel"/>
-    <text x="154" y="34" class="label blue">浏览器 · React</text>
+    <text x="154" y="34" class="label blue">GitHub Pages · React</text>
     <text x="154" y="73" class="title">对话工作台</text>
     <text x="154" y="106" class="detail">本轮需求、所选版本源码</text>
     <text x="154" y="131" class="detail">修复时附上错误诊断</text>
     <path d="M422 62h35" class="arrow"/><path d="M457 90h-35" class="arrow"/>
     <rect x="469" width="295" height="152" rx="15" class="panel"/>
-    <text x="491" y="34" class="label blue">Next.js · 生成接口</text>
+    <text x="491" y="34" class="label blue">Render · 生成接口</text>
     <text x="491" y="73" class="endpoint">POST /api/agent</text>
     <text x="491" y="106" class="detail">验证生成访问码、限制请求</text>
     <text x="491" y="131" class="detail">检查文件名、数量和长度</text>
@@ -81,7 +81,7 @@
     <text x="154" y="131" class="detail">输入独立的发布管理口令</text>
     <path d="M422 76h35" class="arrow"/>
     <rect x="469" width="295" height="152" rx="15" class="panel"/>
-    <text x="491" y="34" class="label amber">Next.js · 发布接口</text>
+    <text x="491" y="34" class="label amber">Render · 发布接口</text>
     <text x="491" y="73" class="endpoint">POST /api/github/sync</text>
     <text x="491" y="106" class="detail">核对口令、目标仓库与版本</text>
     <text x="491" y="131" class="detail">先同步源码，再更新站点</text>

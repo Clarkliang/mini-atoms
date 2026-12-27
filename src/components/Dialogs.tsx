@@ -440,8 +440,8 @@ export function PublishDialog({
             />
           </label>
           <p className="helper" id="publish-code-help">
-            本地运行时，请从项目根目录的 <code>.env.local</code> 中复制 <code>ATOMS_SYNC_CODE=</code>
-            右侧的值。请勿填写生成访问码、GitHub 令牌或 API 密钥。
+            只填写服务端 <code>ATOMS_SYNC_CODE</code> 的值。线上由发布者在 Render 设置，本地保存在
+            <code>.env.local</code>。请勿填写生成访问码、GitHub 令牌或 API 密钥。
           </p>
           <div className="actions">
             <button className="btn" type="button" onClick={close} disabled={busy}>

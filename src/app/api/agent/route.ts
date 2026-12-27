@@ -1,12 +1,12 @@
 // Next.js App Router。仅服务端读取凭证，浏览器只拿到经过校验的文件。
 import { timingSafeEqual } from 'node:crypto'
 import { sample } from './mori.ts'
+import { generationConfig, liveEnabled } from '../../../server/capabilities.ts'
 
 export const runtime = 'nodejs'
 const names = ['html', 'css', 'js'] as const
 const maxBytes = 800_000
 const maxChars = 40000
-const validCode = /^[a-zA-Z0-9_-]{24,128}$/
 
 function reply(data: object, status = 200) {
   return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
@@ -121,15 +121,10 @@ export async function POST(req: Request) {
   if (data.mode === 'sample' && (data.version === 1 || data.version === 2)) return reply(sample(data.version))
   if (data.mode !== 'live') return reply({ error: '请指定 sample 及版本号，或选择 live。' }, 400)
 
-  if (
-    process.env.AGENT_MODE !== 'live' ||
-    (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production')
-  )
-    return reply({ error: '此环境仅开放预置样例。' }, 403)
-  const code = process.env.DEMO_ACCESS_CODE
-  const key = process.env.OPENAI_API_KEY?.trim()
-  if (!code || !validCode.test(code) || !key || key === code || code === process.env.GITHUB_TOKEN?.trim())
-    return reply({ error: '服务端未完成真实生成配置。' }, 503)
+  if (!liveEnabled()) return reply({ error: '此环境仅开放预置样例。' }, 403)
+  const config = generationConfig()
+  if (!config) return reply({ error: '服务端未完成真实生成配置。' }, 503)
+  const { code, key } = config
   const token = req.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{24,128})$/)?.[1]
   if (!token || token.length !== code.length || !timingSafeEqual(Buffer.from(code), Buffer.from(token)))
     return reply({ error: '请提供有效的演示访问码。' }, 401)

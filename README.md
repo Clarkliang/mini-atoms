@@ -4,7 +4,7 @@
 
 Mini Atoms 是一个**由 AI 智能体驱动的网页应用生成平台**。你用自然语言描述需求，AI 工程师 Alex 生成 HTML、CSS 和 JavaScript。你可以在同一个工作台里试用页面、继续提需求、对比代码差异，再把选定版本发布为独立网站。
 
-**[应用广场 ↗](https://clarkliang.github.io/mini-atoms-projects/)** · [34 秒工作台演示](docs/demo.mp4) · [使用介绍](#使用介绍) · [概要设计](#概要设计)
+**[打开工作台 ↗](https://clarkliang.github.io/mini-atoms/)** · [应用广场](https://clarkliang.github.io/mini-atoms-projects/) · [34 秒工作台演示](docs/demo.mp4) · [使用介绍](#使用介绍) · [概要设计](#概要设计)
 
 工作台左侧记录需求、执行过程和历史版本，右侧可以切换交互预览和源码。下图展示内置示例的两轮迭代。
 
@@ -16,7 +16,9 @@ Mini Atoms 是一个**由 AI 智能体驱动的网页应用生成平台**。你�
 
 ### 启动工作台
 
-使用 Node.js 22.22.3 或兼容的新版本。在仓库根目录运行以下命令，打开 [本地工作台](http://127.0.0.1:3210)。
+直接打开[在线工作台](https://clarkliang.github.io/mini-atoms/)，点「体验示例」即可操作第一版。示例和回放由浏览器运行，无需密钥。只有接入后端并启用对应能力时，才会出现实时生成输入框或发布按钮。
+
+要在本地开发，使用 Node.js 22.22.3 或兼容的新版本。在仓库根目录运行以下命令，打开[本地工作台](http://127.0.0.1:3210)。
 
 ```bash
 npm ci
@@ -44,7 +46,7 @@ npm run dev -- --port 3210
 <details>
 <summary><strong>首次配置实时生成</strong> · 模型、访问码和费用控制</summary>
 
-将 [`.env.example`](.env.example) 复制为根目录下的 `.env.local`。已有该文件时只更新对应项，保存后重启服务。
+本地开发时将 [`.env.example`](.env.example) 复制为根目录下的 `.env.local`。已有该文件时只更新对应项，保存后重启服务。线上部署时在 [Render 服务](#部署到-github-pages-和-render)的 Environment 设置以下变量。
 
 | 变量 | 配置方式 |
 | --- | --- |
@@ -102,7 +104,7 @@ npm run dev -- --port 3210
 
 1. 准备公开仓库 `<owner>/mini-atoms-projects`，默认分支为 `main`。创建 `gh-pages` 分支，在根目录放置空的 `.nojekyll` 文件。工作台会保护已有的非 Mini Atoms 首页。
 2. 在仓库 **Settings → Pages** 选择 **Deploy from a branch → gh-pages → /(root)**，保留默认域名。工作台不会修改仓库设置。
-3. 在 `.env.local` 中补充以下配置，保存后重启服务。发布配置独立于模型配置。
+3. 在本地 `.env.local` 或 Render 的 Environment 中补充以下配置，保存后重启服务。发布配置独立于模型配置。
 
 | 变量 | 配置方式 |
 | --- | --- |
@@ -140,11 +142,15 @@ npm run dev -- --port 3210
 
 Mini Atoms 面向**可在浏览器独立运行的单页应用**。生成目标限定为 HTML 片段、CSS 和 JavaScript 三个虚拟文件，省去每次生成后安装依赖、编译和启动项目服务的等待。相应地，生成的应用不能安装 npm 依赖或运行自定义后端。
 
-![系统架构图。实时生成经 Next.js 访问模型，浏览器完成合并、沙箱检查和事务保存，用户确认后才由发布接口写入 GitHub](docs/platform/architecture.svg)
+![系统架构图。工作台托管于 GitHub Pages，实时生成经 Render 访问模型，浏览器完成合并、沙箱检查和事务保存，用户确认后才由发布接口写入 GitHub](docs/platform/architecture.svg)
 
 - **浏览器负责项目状态。** [Studio](src/components/Studio.tsx) 管理对话、选中的版本和任务状态。[Runner](src/lib/runner.ts) 把示例、回放、导入和实时生成都转换成同一种文件变更，因此四个入口共用预览、保存和版本对比逻辑。
-- **Next.js 负责外部调用。** [生成接口](src/app/api/agent/route.ts)和[发布接口](src/app/api/github/sync/route.ts)分别验证口令。OpenAI 密钥和 GitHub 令牌只在服务端使用。模型不能直接操作终端、磁盘或 GitHub。
+- **Render 运行独立的 Node.js API。** [HTTP 入口](src/server/api.ts)与本地 Next.js 共用业务逻辑。 [生成接口](src/app/api/agent/route.ts)和[发布接口](src/app/api/github/sync/route.ts)分别验证口令。OpenAI 密钥和 GitHub 令牌只在服务端使用。模型不能直接操作终端、磁盘或 GitHub。
 - **GitHub 负责公开交付。** [源码分支](https://github.com/Clarkliang/mini-atoms-projects/tree/main/projects)保留可审阅、可导入的文件，[站点分支](https://github.com/Clarkliang/mini-atoms-projects/tree/gh-pages)托管独立应用和广场。访客访问静态页面时不需要模型或工作台服务。
+
+**线上请求路径。** GitHub Pages 提供工作台的 HTML、脚本和样式。若构建时已指定服务地址，工作台在后台请求 `GET /api/capabilities`，只读取生成开关和可公开的目标仓库名。服务唤醒期间仍能试用示例，连接失败时可点「重新连接」。[前端请求模块](src/lib/api-client.ts)把两种口令分别发往固定的 API 地址，禁止重定向且不携带 Cookie。
+
+**同源边界。** Render 只允许来自 `https://clarkliang.github.io` 的浏览器跨域请求，仍对每次生成和发布独立鉴权。工作台与广场使用不同路径，但共享浏览器来源和存储权限。只在该域名托管可信站点，公开应用始终运行在不授予同源权限的沙箱中。由本地切换到线上时，原项目留在本地站点，可通过导出和导入迁移单个版本。
 
 ### 智能体如何修改已有应用
 
@@ -192,13 +198,14 @@ v1 ──┬── v2    第一次修改
 
 **源码同步成功后才尝试部署。** 若网页部署失败，工作台仍保留源码回执。重新发布同一版本即可补齐网页，避免重复提交源码。直接推送 `main` 只更新源码。
 
-### 测试与部署
+### 测试策略
 
 | 验证目标 | 可复现的测试 |
 | --- | --- |
 | 首次生成、增量修改、修复和取消 | [生成接口测试](tests/agent.test.mjs) · [工作台端到端测试](tests/generation.e2e.mjs) |
 | 沙箱隔离、旧版分支、跨窗口冲突、保存失败 | [浏览器测试](tests/workspace.browser.mjs) |
 | 重复发布、远端冲突、网页与列表一起提交 | [发布测试](tests/github.test.mjs) · [广场测试](tests/gallery.browser.mjs) · [独立网页测试](tests/pages.browser.mjs) |
+| Pages 子路径、后端冷启动、跨域预检和口令隔离 | [跨域端到端测试](tests/split.e2e.mjs) · [独立 API 测试](tests/api.test.mjs) |
 
 [持续集成](.github/workflows/ci.yml)使用真实浏览器和模拟的模型、GitHub 接口。测试无需密钥，不验证外部账号权限或可用额度。
 
@@ -214,33 +221,47 @@ npm run build
 npx playwright install chromium
 npm run test:browser
 npm run test:e2e
+npm run test:split
 ```
 
 </details>
 
-<details>
-<summary>部署完整工作台或构建无密钥的静态演示</summary>
+### 部署到 GitHub Pages 和 Render
 
-**完整工作台**需要 Node.js 服务。配置服务端环境变量后执行以下命令。
+| 组件 | 发布方式 | 必要配置 |
+| --- | --- | --- |
+| 工作台前端 | `mini-atoms` 仓库的 [GitHub Actions](.github/workflows/ci.yml) 执行 `npm run build:pages`，只发布 `out/` 到 `/mini-atoms/` | 仓库变量 `ATOMS_API_ORIGIN` 只放公开的 Render 地址。留空时只提供浏览器内的功能 |
+| 生成和发布 API | [Render Blueprint](render.yaml) 创建一个免费 Node Web Service，执行 `npm test` 后用 `npm run start:api` 监听 `0.0.0.0:$PORT` | `ATOMS_WEB_ORIGIN` 只填前端来源，不含仓库路径。真实凭据只放在服务端 |
+| 已发布的应用 | 独立仓库 `mini-atoms-projects` 的 `gh-pages` 分支 | 广场入口和 `/<projectId>/` 地址独立于工作台和 API |
+
+<details>
+<summary>首次部署和上线检查</summary>
+
+1. **前端。** 在 `mini-atoms` 的 Settings → Pages 选择 GitHub Actions。运行 [CI](https://github.com/Clarkliang/mini-atoms/actions/workflows/ci.yml) 或推送到 `main`。测试通过后发布静态页面，拉取请求只执行测试。先确认工作台能打开示例、切换版本和刷新恢复。
+2. **后端。** [在 Render 上创建 API](https://render.com/deploy?repo=https://github.com/Clarkliang/mini-atoms)，核对所用仓库、`main` 分支和 Free 实例。如果使用自己的仓库，请在 Render 选择 New → Blueprint 并连接自己的副本，同时将 `ATOMS_WEB_ORIGIN` 改为自己的 Pages 来源。启动后访问服务域名下的 `/api/capabilities`，未配置凭据时应返回 `{"live":false,"repo":""}`。
+3. **关联地址。** 在前端仓库 Settings → Secrets and variables → Actions → Variables 新建 `ATOMS_API_ORIGIN`，值为实际分配的 `https://<服务名>.onrender.com`，不带路径、查询或末尾斜杠。回到 Actions → CI → Run workflow，选 `main` 重新发布。浏览器的网络面板应显示该域名下的能力请求返回 200。
+4. **按需启用。** 在 Render 的 Environment 按上文配置模型或发布变量，保存并重新部署。刷新工作台后核对功能入口。生成访问码给获准试用的用户，发布管理口令仅供发布者使用。不要把任何口令、令牌或密钥写进前端仓库变量、源码或构建产物。
+
+前端随 `main` 更新。Blueprint 默认关闭后端自动部署，更新 API 代码后在 Render 选择 Manual Deploy → Deploy latest commit。免费实例空闲 15 分钟会休眠，再次访问可能需要约一分钟唤醒。带宽和构建分钟数有额度限制，模型调用另计。[Render 免费实例说明](https://render.com/docs/free)
+
+实时生成在单个进程内同时允许一个任务，每分钟最多 6 次模型请求。重启会清空计数。面向更多用户开放前还需统一身份验证、跨实例限流和预算控制。
+
+</details>
+
+<details>
+<summary>本地复现前后端分离，或单独构建离线演示</summary>
+
+`npm run test:split` 构建挂载在 `/mini-atoms/` 的工作台，在本机不同端口启动静态站和 API，通过浏览器验证重连、生成和发布口令校验。它会重建 `out/`，测试产物指向本机，请勿上传。单独运行后端时，以下命令使用空配置启动，不自动读取 `.env.local`。
 
 ```bash
-npm run build
-npm start -- --port 3210
+ATOMS_WEB_ORIGIN=http://127.0.0.1:3211 PORT=10000 npm run start:api
 ```
 
-实时生成接口在单个 Node.js 实例内同一时间允许一个任务，每分钟最多 6 次模型请求。多实例对外开放前，还需要统一身份验证、跨实例限流和预算控制。
-
-**静态演示**保留示例、回放和本地版本功能，构建时排除两个服务端接口。[Vercel 配置](vercel.json)使用该构建方式。也可在 macOS 或 Linux 本地运行。
+`npm run build:demo` 生成不访问 API 的根路径静态演示。可在 macOS 或 Linux 本地运行。
 
 ```bash
 npm run build:demo
 python3 -m http.server 3211 --bind 127.0.0.1 --directory out
-```
-
-在另一个终端运行以下命令可验证演示流程不访问 API。
-
-```bash
-STUDIO_URL=http://127.0.0.1:3211 node --test --test-concurrency=1 tests/demo.e2e.mjs tests/studio.e2e.mjs
 ```
 
 </details>

@@ -23,7 +23,7 @@ const server = spawn(
       NEXT_TELEMETRY_DISABLED: '1',
       CI: '',
       GITHUB_ACTIONS: '',
-      VERCEL_ENV: '',
+      IS_PULL_REQUEST: '',
       AGENT_MODE: 'live',
       OPENAI_API_KEY: dummy(),
       DEMO_ACCESS_CODE: dummy(),

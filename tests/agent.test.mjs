@@ -57,7 +57,7 @@ test.beforeEach(() => {
     DEMO_ACCESS_CODE: access,
     OPENAI_MODEL: 'gpt-5.4-mini',
   })
-  delete process.env.VERCEL_ENV
+  delete process.env.IS_PULL_REQUEST
   requests = 0
   answer = () => action(Object.entries(files))
 })
@@ -122,7 +122,7 @@ test('默认模式和预览分支不调用模型，即使环境中误配了密�
   delete process.env.AGENT_MODE
   assert.equal((await send(live, access)).status, 403)
   process.env.AGENT_MODE = 'live'
-  process.env.VERCEL_ENV = 'preview'
+  process.env.IS_PULL_REQUEST = 'true'
   assert.equal((await send(live, access)).status, 403)
   assert.equal(requests, 0)
 })

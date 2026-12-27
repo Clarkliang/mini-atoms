@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [main]
 
@@ -34,6 +35,7 @@ jobs:
           npx --no-install playwright install --with-deps chromium
           npm run test:browser
           npm run test:e2e
+          npm run test:split
       - name: Verify the static demo without API access
         run: |
           npm run build:demo
@@ -42,3 +44,47 @@ jobs:
           demo_pid=$!
           trap 'kill "$demo_pid"' EXIT
           STUDIO_URL=http://127.0.0.1:3211 node --test --test-concurrency=1 tests/demo.e2e.mjs tests/studio.e2e.mjs
+
+  export:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.22.3'
+          package-manager-cache: false
+      - name: Export the workbench without server credentials
+        env:
+          ATOMS_API_ORIGIN: ${{ vars.ATOMS_API_ORIGIN }}
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          npm ci
+          npm run build:pages
+          test -f out/index.html
+          test ! -e out/api
+          grep -q '/mini-atoms/_next/' out/index.html
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: out
+
+  pages:
+    needs: export
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

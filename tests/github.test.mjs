@@ -164,7 +164,7 @@ test.beforeEach(() => {
     branches: [],
     confirm: true,
   }
-  delete process.env.VERCEL_ENV
+  delete process.env.IS_PULL_REQUEST
   delete process.env.CI
   delete process.env.GITHUB_ACTIONS
   delete process.env.ATOMS_GITHUB_TOKEN
@@ -192,9 +192,9 @@ test('拒绝共用口令、预览部署及缺失配置', async () => {
   process.env.DEMO_ACCESS_CODE = code
   assert.equal((await post()).status, 403)
   process.env.DEMO_ACCESS_CODE = viewerCode
-  process.env.VERCEL_ENV = 'preview'
+  process.env.IS_PULL_REQUEST = 'true'
   assert.equal((await post()).status, 403)
-  delete process.env.VERCEL_ENV
+  delete process.env.IS_PULL_REQUEST
   delete process.env.GITHUB_TOKEN
   assert.equal((await post()).status, 403)
   assert.equal(calls.length, 0)

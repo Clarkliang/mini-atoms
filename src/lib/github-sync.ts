@@ -1,5 +1,6 @@
 import type { Snapshot } from './project-store'
 import { pagesUrl } from './pages-url.ts'
+import { apiFetch } from './api-client.ts'
 
 type Receipt = {
   changed: boolean
@@ -51,11 +52,8 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
       if (!confirmed) throw new DOMException('已取消公开发布。', 'AbortError')
       active = true
       try {
-        const response = await fetch('/api/github/sync', {
+        const response = await apiFetch('/api/github/sync', {
           method: 'POST',
-          cache: 'no-store',
-          redirect: 'error',
-          mode: 'same-origin',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + code },
           body: JSON.stringify({
             projectId,

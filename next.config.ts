@@ -17,10 +17,18 @@ const config: NextConfig = {
     ]
   },
 }
-// 静态演示仅包含 .tsx 页面，两个 route.ts 服务端接口不进入部署产物。
+// 导出物不包含服务端路由。只允许构建者指定公开的 API 来源，不能由访客改写。
+const pages = process.env.ATOMS_STATIC === '1' && process.env.ATOMS_PAGES === '1'
+const origin = pages ? process.env.ATOMS_API_ORIGIN?.trim() || '' : ''
+const localTest = process.env.ATOMS_SPLIT_TEST === '1' && origin === 'http://127.0.0.1:14321'
+if (origin && !localTest && !/^https:\/\/[a-z0-9-]+\.onrender\.com$/.test(origin)) {
+  throw new Error('ATOMS_API_ORIGIN 必须是 Render HTTPS 来源，不含路径或末尾斜杠。')
+}
+config.env = { NEXT_PUBLIC_ATOMS_API_ORIGIN: origin }
 if (process.env.ATOMS_STATIC === '1') {
   config.output = 'export'
   config.pageExtensions = ['tsx', 'jsx']
+  if (pages) config.basePath = '/mini-atoms'
   delete config.headers
 }
 export default config

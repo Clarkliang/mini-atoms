@@ -1,9 +1,0 @@
-.env*
-.git
-.next
-node_modules
-out
-docs
-tests
-*.log
-*.tsbuildinfo

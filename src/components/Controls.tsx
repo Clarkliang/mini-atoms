@@ -241,10 +241,19 @@ function DemoPicker({ sample, replay, load }: { sample: () => void; replay: () =
 export function Home({
   open,
   live,
+  connection,
+  reconnect,
   replay,
   sample,
   ...props
-}: ComposerProps & { open: () => void; live: boolean; sample: () => void; replay: () => void }) {
+}: ComposerProps & {
+  open: () => void
+  live: boolean
+  connection: 'loading' | 'ready' | 'failed'
+  reconnect: () => void
+  sample: () => void
+  replay: () => void
+}) {
   const [offset, setOffset] = useState(0)
   const [ready, setReady] = useState(false)
   useEffect(() => setReady(true), [])
@@ -314,12 +323,20 @@ export function Home({
         ) : (
           <>
             <DemoPicker sample={sample} replay={replay} load={props.load} />
-            <div className="demoFoot">
-              <CheckCheck size={16} />
-              免登录体验 · 仅回放已有版本，不调用模型
-              <a href={sourceUrl + '#让-alex-生成新的应用'} target="_blank" rel="noreferrer">
-                接入模型 ↗
-              </a>
+            <div className="demoFoot" role="status">
+              {connection === 'loading' ? (
+                <><LoaderCircle className="spin" size={16} />正在连接生成服务，可先体验示例</>
+              ) : connection === 'failed' ? (
+                <>生成服务暂时离线，示例仍可用<button onClick={reconnect}>重新连接</button></>
+              ) : (
+                <>
+                  <CheckCheck size={16} />
+                  免登录体验 · 仅回放已有版本，不调用模型
+                  <a href={sourceUrl + '#让-alex-生成新的应用'} target="_blank" rel="noreferrer">
+                    接入模型 ↗
+                  </a>
+                </>
+              )}
             </div>
           </>
         )}

@@ -1,5 +1,6 @@
 import type { Change } from './workspace'
 import type { AppFiles } from './preview'
+import { apiFetch } from './api-client.ts'
 
 export const sourceUrl = 'https://github.com/Clarkliang/mini-atoms'
 export const readingUrl =
@@ -108,13 +109,11 @@ export async function requestChange(
     files: context.files,
     diagnostic: context.diagnostic || job.diagnostic,
   }
-  const res = await fetch('/api/agent', {
+  const res = await apiFetch('/api/agent', {
     method: 'POST',
     body: JSON.stringify(body),
     headers,
     signal: context.signal,
-    redirect: 'error',
-    mode: 'same-origin',
   })
   const result = await res.json().catch(() => null)
   if (!res.ok || !result) throw new Error(result?.error || '生成请求失败，请稍后再试。')

@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: mini-atoms-api
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    autoDeployTrigger: "off"
+    # The API uses only Node built-ins and the same handlers as the local Next.js app.
+    buildCommand: npm test
+    startCommand: npm run start:api
+    healthCheckPath: /api/capabilities
+    envVars:
+      - key: NODE_VERSION
+        value: "22.22.3"
+      - key: ATOMS_WEB_ORIGIN
+        value: https://clarkliang.github.io

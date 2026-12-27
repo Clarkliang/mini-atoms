@@ -194,7 +194,7 @@ a svg {
   inset: 0;
   background:
     linear-gradient(180deg, #f5fbff3b, #fff4 32%, #fff1 58%, transparent 80%),
-    url(/meadow.webp) center bottom / 100% 100% no-repeat;
+    url('../../public/meadow.webp') center bottom / 100% 100% no-repeat;
   z-index: -2;
 }
 .homeHeader {
@@ -912,10 +912,12 @@ form .publishedApp {
   gap: 6px;
   line-height: 1.7;
 }
+.demoFoot button,
 .demoFoot a {
   margin-left: 8px;
   font-weight: 570;
 }
+.demoFoot button:hover,
 .demoFoot a:hover {
   text-decoration: underline;
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createWorkspace, exportSource, parseSource } from '@/lib/workspace'
 import { listProjects, type Snapshot } from '@/lib/project-store'
 import { createGitHubSync } from '@/lib/github-sync'
+import { hasRemoteApi, remoteCapabilities } from '@/lib/api-client'
 import { describe, downloadSource, messageOf, requestChange, titleFor, type Job } from '@/lib/runner'
 import { Home, Notice } from './Controls'
 import { AccessDialog, ImportDialog, ProjectList, PublishDialog, RenameDialog } from './Dialogs'
@@ -14,7 +15,9 @@ type Dialog = 'access' | 'list' | 'import' | 'publish' | 'rename' | null
 type ProjectRef = { id: string; title: string }
 const projectFromHash = () => location.hash.match(/^#project\/([a-zA-Z0-9_-]{1,80})$/)?.[1]
 
-export default function Studio({ live, repo }: { live: boolean; repo: string }) {
+export default function Studio(initial: { live: boolean; repo: string }) {
+  const [{ live, repo }, setFeatures] = useState(initial)
+  const [connection, setConnection] = useState<'loading' | 'ready' | 'failed'>(hasRemoteApi ? 'loading' : 'ready')
   const [project, setProject] = useState<ProjectRef | null>(null)
   const [input, setInput] = useState('')
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -38,6 +41,20 @@ export default function Studio({ live, repo }: { live: boolean; repo: string }) 
   const ws = useRef<Workspace | null>(null)
   const sync = useRef<ReturnType<typeof createGitHubSync> | null>(null)
   const ticket = useRef(0)
+
+  // 首屏和示例不等待 Render 唤醒，连接完成时也不重建已经打开的工作区。
+  useEffect(() => {
+    if (connection !== 'loading') return
+    const controller = new AbortController()
+    remoteCapabilities(controller.signal).then((features) => {
+      if (controller.signal.aborted) return
+      setFeatures(features)
+      setConnection('ready')
+    }).catch(() => {
+      if (!controller.signal.aborted) setConnection('failed')
+    })
+    return () => controller.abort()
+  }, [connection])
 
   function close() {
     setDialog(null)
@@ -103,12 +120,8 @@ export default function Studio({ live, repo }: { live: boolean; repo: string }) 
     return () => clearTimeout(timer)
   }, [toast])
 
-  // 新项目挂载完成后才消费首个任务。跳过开发模式下 StrictMode 的临时挂载。
   useEffect(() => {
-    if (!project || !host.current) return
-    const workspace = createWorkspace(host.current, project.id, (msg) => setRuntime(msg))
-    ws.current = workspace
-    if (repo) {
+    if (project && repo) {
       try {
         sync.current = createGitHubSync(project.id, repo)
         setPublished(sync.current.lastSnapshotId || '')
@@ -117,6 +130,13 @@ export default function Studio({ live, repo }: { live: boolean; repo: string }) 
         setToast('无法读取同步记录，请允许站点本地存储后刷新。')
       }
     }
+  }, [project?.id, repo])
+
+  // 新项目挂载完成后才消费首个任务。跳过开发模式下 StrictMode 的临时挂载。
+  useEffect(() => {
+    if (!project || !host.current) return
+    const workspace = createWorkspace(host.current, project.id, (msg) => setRuntime(msg))
+    ws.current = workspace
     let disposed = false
     queueMicrotask(async () => {
       if (disposed) return
@@ -306,6 +326,8 @@ export default function Studio({ live, repo }: { live: boolean; repo: string }) 
         <Home
           {...compose}
           live={live}
+          connection={connection}
+          reconnect={() => setConnection('loading')}
           open={() => setDialog('list')}
           sample={sample}
           replay={() => submit({ mode: 'replay', version: 1 })}

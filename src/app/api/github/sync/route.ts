@@ -3,11 +3,11 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { pagesUrl } from '../../../../lib/pages-url.ts'
 import { pageMarker, pagesDocument } from '../../../../lib/pages-document.ts'
 import { galleryDocument, galleryEntry, readGallery } from '../../../../lib/pages-gallery.ts'
+import { publishingConfig } from '../../../../server/capabilities.ts'
 
 export const runtime = 'nodejs'
 const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/
 const shaPattern = /^[a-f0-9]{40}$/
-const codePattern = /^[a-zA-Z0-9_-]{24,128}$/
 const maxBytes = 800_000
 const obviousSecret =
   /(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[\w]{20,}|sk-[A-Za-z0-9_-]{20,}|-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----)/
@@ -86,24 +86,9 @@ async function read(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (process.env.GITHUB_ACTIONS === 'true' || /^(1|true)$/i.test(process.env.CI ?? ''))
-    return error('CI 环境禁用公开发布。', 403)
-  const repo = process.env.ATOMS_GITHUB_REPO?.trim()
-  const token = process.env.GITHUB_TOKEN?.trim()
-  const code = process.env.ATOMS_SYNC_CODE
-  const otherSecrets = [process.env.DEMO_ACCESS_CODE, process.env.OPENAI_API_KEY?.trim()]
-  if (
-    !repo ||
-    !/^[a-zA-Z0-9-]+\/mini-atoms-projects$/.test(repo) ||
-    !token ||
-    !code ||
-    !codePattern.test(code) ||
-    code === token ||
-    otherSecrets.includes(code) ||
-    otherSecrets.includes(token) ||
-    (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production')
-  )
-    return error('此环境未开启 GitHub 同步。', 403)
+  const config = publishingConfig()
+  if (!config) return error('此环境未开启 GitHub 同步。', 403)
+  const { repo, token, code, otherSecrets } = config
   const supplied = req.headers.get('authorization')?.match(/^Bearer ([a-zA-Z0-9_-]{24,128})$/)?.[1]
   if (
     !supplied ||
