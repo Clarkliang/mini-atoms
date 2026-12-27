@@ -1,14 +1,27 @@
 # Mini Atoms
 
+**[线上工作台 ↗](https://clarkliang.github.io/mini-atoms/)** · **[应用广场 ↗](https://clarkliang.github.io/mini-atoms-projects/)** · [使用介绍](#使用介绍) · [概要设计](#概要设计)
+
+无需口令即可在工作台点「体验示例」试用，或在应用广场直接打开已发布的作品。
+
 ## 项目介绍
 
 Mini Atoms 是一个**由 AI 智能体驱动的网页应用生成平台**。你用自然语言描述需求，AI 工程师 Alex 生成 HTML、CSS 和 JavaScript。你可以在同一个工作台里试用页面、继续提需求、对比代码差异，再把选定版本发布为独立网站。
 
-**[打开工作台 ↗](https://clarkliang.github.io/mini-atoms/)** · [应用广场](https://clarkliang.github.io/mini-atoms-projects/) · [34 秒工作台演示](docs/demo.mp4) · [使用介绍](#使用介绍) · [概要设计](#概要设计)
+**34 秒工作台演示** · [查看 MP4 原片](docs/demo.mp4)
+
+在 MORI 咖啡点单示例中，试用外带功能、对比两版源码，再切换到手机预览并回看旧版本。
+
+[![工作台完整演示动图。为 MORI 增加外带选项，勾选后订单从 56 元变为 58 元，随后对比代码、切换手机预览并回看两个版本。点击查看 MP4 原片。](docs/demo.webp)](docs/demo.mp4)
+
+<details>
+<summary>查看工作台全景截图</summary>
 
 工作台左侧记录需求、执行过程和历史版本，右侧可以切换交互预览和源码。下图展示内置示例的两轮迭代。
 
 ![Mini Atoms 工作台全景。左侧显示两次需求和版本的父子关系，右侧是可操作的网页预览，顶部可切换代码、版本和设备](docs/workbench.webp)
+
+</details>
 
 **工作台负责创作，应用广场展示成品。** 工作台基于 Next.js、React 和 TypeScript，项目默认保存在当前浏览器。只有主动发布的版本才会写入公开仓库。访客打开广场或应用链接即可使用，无需登录、配置密钥或启动工作台。
 
