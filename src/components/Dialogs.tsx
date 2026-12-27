@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Check,
   CircleAlert,
+  Copy,
   FileCode2,
   FolderOpen,
   Github,
@@ -285,6 +286,45 @@ export function ImportDialog({
   )
 }
 
+type GitHubSync = ReturnType<typeof createGitHubSync>
+type PublishReceipt = Awaited<ReturnType<GitHubSync['push']>>
+
+function PublishedApp({ href, receipt }: { href: string; receipt?: PublishReceipt }) {
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(href)
+      setCopyState('copied')
+    } catch {
+      setCopyState('failed')
+    }
+  }
+  return (
+    <div className="publishedApp">
+      <b>{receipt ? '应用地址' : '上次公开的应用'}</b>
+      <code>{href}</code>
+      <p className="helper">GitHub Pages 需要时间部署。若暂时打不开或仍显示旧版，请稍后刷新。</p>
+      <div className="actions">
+        {receipt && (
+          <a className="btn" href={receipt.commitUrl || receipt.folderUrl} target="_blank" rel="noreferrer">
+            <Github size={15} />
+            查看{receipt.changed ? '提交' : '项目'}
+          </a>
+        )}
+        <button type="button" className="btn" onClick={copyLink} aria-live="polite">
+          {copyState === 'copied' ? <Check size={15} /> : <Copy size={15} />}
+          {copyState === 'copied' ? '已复制' : '复制地址'}
+        </button>
+        <a className="btn black" href={href} target="_blank" rel="noreferrer">
+          打开应用
+          <ArrowUpRight size={15} />
+        </a>
+      </div>
+      {copyState === 'failed' && <p role="alert">无法访问剪贴板，请选中上方地址手动复制。</p>}
+    </div>
+  )
+}
+
 export function PublishDialog({
   repo,
   sync,
@@ -293,24 +333,28 @@ export function PublishDialog({
   done,
 }: Close & {
   repo: string
-  sync: ReturnType<typeof createGitHubSync> | null
+  sync: GitHubSync | null
   snapshot: Snapshot
   done: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
-  const [url, setUrl] = useState('')
-  const [changed, setChanged] = useState(false)
+  const [receipt, setReceipt] = useState<PublishReceipt>()
   async function publish() {
-    if (busy || !code.trim()) return
+    const value = code.trim()
+    if (busy || !value) return
+    if (!/^[a-zA-Z0-9_-]{24,128}$/.test(value)) {
+      setCode('')
+      setError('请只粘贴口令值，长度为 24–128 位，可包含字母、数字、短横线和下划线。')
+      return
+    }
     setBusy(true)
     setError('')
     try {
       if (!sync) throw new Error('同步记录不可用，请检查本地存储后刷新。')
-      const result = await sync.push(snapshot, code.trim())
-      setUrl(result.commitUrl || result.folderUrl)
-      setChanged(result.changed)
+      const result = await sync.push(snapshot, value)
+      setReceipt(result)
       if (!result.recorded) setError('GitHub 已确认，本机回执保存失败。请再次确认这一版。')
       done()
     } catch (e) {
@@ -334,16 +378,27 @@ export function PublishDialog({
             </button>
           </div>
         </>
-      ) : url ? (
+      ) : receipt ? (
         <>
           <div className="success">
             <Check />
-            {changed ? '已发布到 GitHub' : '当前源码与远端一致'}
+            {receipt.changed ? '已发布到 GitHub' : '当前源码与远端一致'}
           </div>
-          <a className="btn black" href={url} target="_blank" rel="noreferrer">
-            查看{changed ? '提交' : '项目'}
-            <ArrowUpRight size={15} />
-          </a>
+          {receipt.previewUrl ? (
+            <PublishedApp href={receipt.previewUrl} receipt={receipt} />
+          ) : (
+            <>
+              <p role="alert">{receipt.pagesError || '仅同步了源码。请刷新工作台后重新发布这一版。'}</p>
+              <div className="actions">
+                <a className="btn" href={receipt.folderUrl} target="_blank" rel="noreferrer">
+                  查看源码
+                </a>
+                <button className="btn black" onClick={() => setReceipt(undefined)}>
+                  重新发布
+                </button>
+              </div>
+            </>
+          )}
         </>
       ) : (
         <form
@@ -357,9 +412,10 @@ export function PublishDialog({
             <b>{repo}</b>
             <span className="pill">Public</span>
           </div>
+          {sync?.hasPreview && <PublishedApp href={sync.previewUrl} />}
           <p className="helper">
-            即将公开 v{snapshot.number} 的 index.html、styles.css、app.js 和
-            source.json。请先在「代码」中确认没有敏感内容。已发布的内容可能保留在历史中。
+            v{snapshot.number} 的 index.html、styles.css、app.js 和 source.json 将公开并可能保留在历史中。
+            GitHub Pages 会自动部署应用，任何人都能打开运行。请先审阅代码，确认可信且不含敏感内容。
           </p>
           <label className="field">
             <span>
@@ -368,12 +424,20 @@ export function PublishDialog({
             <input
               type="password"
               placeholder="输入 ATOMS_SYNC_CODE"
+              aria-describedby="publish-code-help"
               autoComplete="off"
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => {
+                setCode(e.target.value)
+                setError('')
+              }}
               disabled={busy}
             />
           </label>
+          <p className="helper" id="publish-code-help">
+            本地运行时，请从项目根目录的 <code>.env.local</code> 中复制 <code>ATOMS_SYNC_CODE=</code>
+            右侧的值。请勿填写生成访问码、GitHub 令牌或 API 密钥。
+          </p>
           <div className="actions">
             <button className="btn" type="button" onClick={close} disabled={busy}>
               取消

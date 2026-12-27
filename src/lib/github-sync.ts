@@ -1,4 +1,5 @@
 import type { Snapshot } from './project-store'
+import { pagesUrl } from './pages-url.ts'
 
 type Receipt = {
   changed: boolean
@@ -6,6 +7,8 @@ type Receipt = {
   tree: string
   folderUrl: string
   commitUrl: string | null
+  previewUrl: string | null
+  pagesError?: string
 }
 
 // 每次打开项目时创建一个实例，切换项目时重建。只在宿主页面调用。
@@ -16,9 +19,14 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
   )
     throw new Error('请检查仓库全名和项目 ID。')
   const key = 'mini-atoms:public:' + repo + ':' + projectId
+  const previewUrl = pagesUrl(repo, projectId)
   let previous = localStorage.getItem(key)
   let active = false
   return {
+    previewUrl,
+    get hasPreview() {
+      return !!previous && JSON.parse(previous).pages !== false
+    },
     get busy() {
       return active
     },
@@ -36,6 +44,7 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
         [
           '公开发布 v' + snapshot.number + ' 到 ' + repo + '/projects/' + projectId + ' ？',
           'index.html、styles.css、app.js 和 source.json 将对所有人可见，内容可能在历史记录中保留。',
+          '已启用 GitHub Pages 时，将公开运行并更新此地址的应用：' + previewUrl,
           '空仓库会先创建 README.md。请确认源码不含密钥或私人资料。',
         ].join('\n'),
       )
@@ -48,16 +57,22 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
           redirect: 'error',
           mode: 'same-origin',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + code },
-          body: JSON.stringify({ projectId, baseTree, files: { html, css, js }, confirmedPublicRepo: repo }),
+          body: JSON.stringify({
+            projectId,
+            baseTree,
+            files: { html, css, js },
+            confirmedPublicRepo: repo,
+            confirmedPagesUrl: previewUrl,
+          }),
         })
         const result = await response.json()
         if (!response.ok) throw new Error(result.error || '同步失败。')
         const receipt = result as Receipt
-        // 回执只存本地快照 ID 和 Git 目录标识。未记录时可用同一版本再次确认。
+        // 即使 Pages 暂时失败，也要记录已提交的源码版本，允许安全重试。
         let recorded = false
         try {
           if (previous === localStorage.getItem(key)) {
-            const next = JSON.stringify({ id, tree: receipt.tree })
+            const next = JSON.stringify({ id, tree: receipt.tree, pages: receipt.previewUrl === previewUrl })
             localStorage.setItem(key, next)
             previous = next
             recorded = true

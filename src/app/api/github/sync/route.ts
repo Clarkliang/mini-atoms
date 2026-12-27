@@ -1,5 +1,7 @@
 // 个人演示用。仅在操作者确认目标后发布选定版本，不修改仓库权限。
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { pagesUrl } from '../../../../lib/pages-url.ts'
+import { pageMarker, pagesDocument } from '../../../../lib/pages-document.ts'
 
 export const runtime = 'nodejs'
 const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/
@@ -41,7 +43,7 @@ async function read(req: Request) {
     }
     chunks.push(part.value)
   }
-  const { projectId, baseTree, files, confirmedPublicRepo } = JSON.parse(
+  const { projectId, baseTree, files, confirmedPublicRepo, confirmedPagesUrl } = JSON.parse(
     Buffer.concat(chunks).toString('utf8'),
   )
   if (
@@ -71,7 +73,15 @@ async function read(req: Request) {
     'app.js': js as string,
     'source.json': source,
   }).map(([path, content]) => ({ path, content, type: 'blob', mode: '100644' }))
-  return { dir: 'projects/' + projectId, entries, baseTree, confirmedPublicRepo }
+  return {
+    dir: 'projects/' + projectId,
+    projectId,
+    entries,
+    files: { html, css, js },
+    baseTree,
+    confirmedPublicRepo,
+    confirmedPagesUrl,
+  }
 }
 
 export async function POST(req: Request) {
@@ -99,7 +109,7 @@ export async function POST(req: Request) {
     supplied.length !== code.length ||
     !timingSafeEqual(Buffer.from(supplied), Buffer.from(code))
   )
-    return error('需要独立的管理口令。', 401)
+    return error('发布管理口令缺失或不正确。请核对 ATOMS_SYNC_CODE 的值，生成访问码不能用于发布。', 401)
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type') ?? ''))
     return error('仅支持 JSON。', 415)
   let input: Awaited<ReturnType<typeof read>>
@@ -108,8 +118,11 @@ export async function POST(req: Request) {
   } catch (e) {
     return error('请检查项目 ID、同步记录及文件长度。', e instanceof RangeError ? 413 : 400)
   }
-  const { dir, entries, baseTree } = input
+  const { dir, projectId, entries, baseTree } = input
   if (input.confirmedPublicRepo !== repo) return error('请在工作台确认公开发布的目标仓库。', 403)
+  const previewUrl = pagesUrl(repo, projectId)
+  if (input.confirmedPagesUrl !== undefined && input.confirmedPagesUrl !== previewUrl)
+    return error('请核对 GitHub Pages 地址后重新发布。', 403)
   // 只做常见密钥的兜底拦截，不能替代公开前的人工检查。
   const forbidden = [token, code, ...otherSecrets, process.env.ATOMS_GITHUB_TOKEN?.trim()]
   if (
@@ -159,14 +172,70 @@ export async function POST(req: Request) {
     }
     return { author: actor, committer: actor }
   }
-  function receipt(changed: boolean, commit: string, tree: string) {
+  // 保留现有的根站点和其他项目。仅更新本服务创建的项目入口，不修改仓库设置。
+  async function publishPage(commit: string) {
+    const site = await github('/pages')
+    if (
+      site.build_type !== 'legacy' ||
+      site.source?.branch !== 'gh-pages' ||
+      site.source?.path !== '/' ||
+      site.html_url + projectId + '/' !== previewUrl
+    )
+      return '请检查 Pages 是否从 gh-pages 根目录发布，并使用默认域名。'
+
+    const path = '/contents/' + projectId + '/index.html'
+    const html = pagesDocument(projectId, input.files)
+    const expected = blobId(html)
+    let existing: string | undefined
+    try {
+      const previous = await github(path + '?ref=gh-pages')
+      if (
+        previous.type !== 'file' ||
+        previous.encoding !== 'base64' ||
+        !Buffer.from(previous.content, 'base64').toString('utf8').startsWith(pageMarker(projectId))
+      )
+        return '目标路径已有其他网页，已停止覆盖。请检查 gh-pages 分支。'
+      existing = sha(previous.sha)
+      if (existing === expected) return
+    } catch (e) {
+      if (e !== 404) throw e
+    }
+
+    // 双分支不能同时提交。写网页前复核源码，目标文件也必须仍是刚才读到的版本。
+    const identity = await attribution()
+    if (sha((await github('/git/ref/heads/main')).object.sha) !== commit)
+      return '源码分支已更新，请核对版本后重试。'
+    const saved = await github(path, 'PUT', {
+      ...identity,
+      branch: 'gh-pages',
+      message: 'Publish ' + projectId + ' from ' + commit.slice(0, 7),
+      content: Buffer.from(html).toString('base64'),
+      sha: existing,
+    })
+    if (saved.content?.sha !== expected) throw new Error('unconfirmed_page')
+  }
+
+  async function receipt(changed: boolean, commit: string, tree: string) {
     const root = 'https://github.com/' + repo
+    let pagesError: string | undefined
+    if (input.confirmedPagesUrl === previewUrl) {
+      try {
+        pagesError = await publishPage(commit)
+      } catch (e) {
+        pagesError =
+          e === 409 || e === 422
+            ? '网页已被其他发布更新，请重新核对后重试。'
+            : '未能确认网页部署。请检查 Pages 配置、读取权限和 gh-pages 写入权限，再次发布同一版本即可重试。'
+      }
+    }
     return reply({
       changed,
       commit,
       tree,
       folderUrl: root + '/tree/' + commit + '/' + dir,
       commitUrl: changed ? root + '/commit/' + commit : null,
+      previewUrl: !pagesError && input.confirmedPagesUrl === previewUrl ? previewUrl : null,
+      pagesError,
     })
   }
 

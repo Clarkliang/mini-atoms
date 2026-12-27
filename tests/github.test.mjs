@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { POST } from '../src/app/api/github/sync/route.ts'
 import { createGitHubSync } from '../src/lib/github-sync.ts'
+import { pagesDocument } from '../src/lib/pages-document.ts'
 
 // 在独立进程里模拟浏览器、服务器及 GitHub，永远不向网络发请求。
 const repo = 'Clarkliang/mini-atoms-projects'
@@ -21,6 +22,17 @@ const files = { html: '<button>你好</button>', css: '', js: 'let n = 1' }
 const snapshot = { projectId: 'cafe', id: 'id1', number: 1, summary: '不应同步', files }
 const dir = 'projects/cafe'
 const input = { projectId: 'cafe', baseTree: null, files, confirmedPublicRepo: repo }
+const previewUrl = 'https://clarkliang.github.io/mini-atoms-projects/cafe/'
+const pagesInput = { ...input, confirmedPagesUrl: previewUrl }
+const blob = (text) =>
+  createHash('sha1')
+    .update('blob ' + Buffer.byteLength(text) + '\0' + text)
+    .digest('hex')
+const site = {
+  build_type: 'legacy',
+  source: { branch: 'gh-pages', path: '/' },
+  html_url: 'https://clarkliang.github.io/mini-atoms-projects/',
+}
 const record = new Map()
 Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
@@ -41,6 +53,7 @@ let remote, calls, browserBody
 globalThis.window = {
   confirm: (msg) => {
     assert.ok(msg.includes(repo + '/projects/cafe') && msg.includes('所有人') && msg.includes('README.md'))
+    assert.ok(msg.includes(previewUrl))
     return remote.confirm
   },
 }
@@ -74,13 +87,25 @@ globalThis.fetch = async (path, init) => {
         full_name: remote.name,
       })
     case 'GET /git/ref/heads/main':
-      return Response.json({ object: { sha: head } }, { status: remote.refStatus })
+      return Response.json({ object: { sha: remote.head || head } }, { status: remote.refStatus })
+    case 'GET /pages':
+      return remote.pages ? Response.json(remote.pages) : Response.json({}, { status: 404 })
+    case 'GET /contents/cafe/index.html?ref=gh-pages':
+      if (remote.newer) remote.head = old
+      return remote.page ? Response.json(remote.page) : Response.json({}, { status: 404 })
+    case 'PUT /contents/cafe/index.html': {
+      if (remote.rejectPage) return Response.json({}, { status: 409 })
+      const html = Buffer.from(body.content, 'base64').toString()
+      remote.page = { type: 'file', encoding: 'base64', content: body.content, sha: blob(html) }
+      return Response.json({ content: { sha: remote.page.sha } })
+    }
     case 'GET /branches?per_page=1':
       return Response.json(remote.branches)
     case 'PUT /contents/README.md':
       remote.refStatus = 200
       return Response.json({ commit: { sha: head, parents: remote.parents } }, { status: remote.initStatus })
     case 'GET /git/commits/' + head:
+    case 'GET /git/commits/' + commit:
       return Response.json({ tree: { sha: root } })
     case 'GET /git/trees/' + root + '?recursive=1':
       return Response.json(remote.listing)
@@ -90,6 +115,7 @@ globalThis.fetch = async (path, init) => {
       return Response.json({ sha: commit })
     case 'PATCH /git/refs/heads/main':
       if (remote.interrupted) throw new Error('断网')
+      if (remote.status === 200) remote.head = commit
       return Response.json({ object: { sha: commit } }, { status: remote.status })
     default:
       throw new Error('意外的 GitHub 路径')
@@ -123,8 +149,18 @@ test.beforeEach(() => {
   })
 })
 
-test('拒绝演示口令、共用口令、预览部署及缺失配置', async () => {
-  assert.equal((await post(input, viewerCode)).status, 401)
+test('发布口令缺失、格式无效或误填生成访问码时，提示正确的配置项且不访问 GitHub', async () => {
+  const missing = await POST(new Request('http://localhost/api/github/sync', { method: 'POST' }))
+  for (const res of [missing, await post(input, 'ATOMS_SYNC_CODE=' + code), await post(input, viewerCode)]) {
+    assert.equal(res.status, 401)
+    const { error } = await res.json()
+    assert.match(error, /ATOMS_SYNC_CODE/)
+    assert.ok([viewerCode, code, token].every((secret) => !error.includes(secret)))
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('拒绝共用口令、预览部署及缺失配置', async () => {
   process.env.DEMO_ACCESS_CODE = code
   assert.equal((await post()).status, 403)
   process.env.DEMO_ACCESS_CODE = viewerCode
@@ -158,6 +194,7 @@ test('取消确认、旧版请求、冒用其他仓库均不发起 GitHub 请求
   await assert.rejects(createGitHubSync('cafe').push(snapshot, code), { name: 'AbortError' })
   assert.equal((await post({ ...input, confirmedPublicRepo: undefined })).status, 403)
   assert.equal((await post({ ...input, confirmedPublicRepo: 'other/mini-atoms-projects' })).status, 403)
+  assert.equal((await post({ ...input, confirmedPagesUrl: 'https://example.com/' })).status, 403)
   process.env.ATOMS_GITHUB_REPO = 'Clarkliang/mini-atoms'
   assert.equal((await post({ ...input, confirmedPublicRepo: process.env.ATOMS_GITHUB_REPO })).status, 403)
   assert.equal(calls.length, 0)
@@ -214,8 +251,9 @@ test('仅在确认发布且没有任何分支时初始化 README，再创建项�
   assert.deepEqual(calls[3].body.author, actor)
   assert.deepEqual(calls[3].body.committer, actor)
   assert.ok(!Buffer.from(calls[3].body.content, 'base64').toString().includes(files.html))
-  assert.deepEqual(calls.at(-2).body.parents, [head])
-  assert.deepEqual(calls.at(-1).body, { sha: commit, force: false })
+  assert.deepEqual(calls.at(-3).body.parents, [head])
+  assert.deepEqual(calls.at(-2).body, { sha: commit, force: false })
+  assert.equal(calls.at(-1).action, 'GET /pages')
 })
 
 test('缺少 main 但有其他分支、已有回执或并发初始化冲突时停止', async () => {
@@ -246,20 +284,23 @@ test('令牌不能写入时显示 GitHub 权限指引', async () => {
   assert.match((await res.json()).error, /Contents/)
   assert.equal(calls.at(-1).action, 'PUT /contents/README.md')
 })
-test('一次操作创建四个文件和一次提交，客户端仅保存目录 SHA 和快照 ID', async () => {
+test('未配置 Pages 时保留四个源码文件和提交回执，避免展示无效链接', async () => {
   const sync = createGitHubSync('cafe')
   const other = createGitHubSync('cafe')
   const result = await sync.push(snapshot, code)
-  assert.deepEqual(browserBody, input)
+  assert.deepEqual(browserBody, pagesInput)
+  assert.equal(result.previewUrl, null)
+  assert.match(result.pagesError, /Pages/)
+  assert.equal(sync.hasPreview, false)
   assert.equal(result.commitUrl, 'https://github.com/' + repo + '/commit/' + commit)
   assert.equal(result.recorded, true)
   assert.equal(sync.lastSnapshotId, snapshot.id)
   assert.equal(createGitHubSync('cafe').lastSnapshotId, snapshot.id)
   assert.deepEqual(
     [...record.values()].map((x) => JSON.parse(x)),
-    [{ tree: projectTree, id: snapshot.id }],
+    [{ tree: projectTree, id: snapshot.id, pages: false }],
   )
-  assert.equal(calls.length, 8)
+  assert.equal(calls.length, 9)
   const entries = calls[4].body.tree
   assert.deepEqual(
     entries.map((e) => e.path),
@@ -283,6 +324,92 @@ test('一次操作创建四个文件和一次提交，客户端仅保存目录 S
   assert.deepEqual(calls[7].body, { sha: commit, force: false })
   assert.ok(![token, code, viewerCode, snapshot.summary].some((s) => JSON.stringify(calls).includes(s)))
   await assert.rejects(other.push(snapshot, code), /其他窗口/)
+})
+
+function sourceAlreadyPushed() {
+  remote.listing.tree = [
+    { path: dir, type: 'tree', sha: projectTree },
+    ...calls
+      .find((c) => c.action === 'POST /git/trees')
+      .body.tree.map((entry) => ({
+        path: dir + '/' + entry.path,
+        type: 'blob',
+        mode: '100644',
+        sha: blob(entry.content),
+      })),
+  ]
+  calls = []
+}
+
+test('按 projectId 部署到 gh-pages，不改根站点、其他项目或导入文件，重复发布只读', async () => {
+  remote.pages = site
+  const sync = createGitHubSync('cafe')
+  assert.equal(sync.previewUrl, previewUrl)
+  const res = await sync.push(snapshot, code)
+  assert.equal(res.previewUrl, previewUrl)
+  assert.equal(res.pagesError, undefined)
+  assert.equal(createGitHubSync('cafe').hasPreview, true)
+  const puts = calls.filter((c) => c.action.startsWith('PUT '))
+  assert.equal(puts.length, 1)
+  const { action, body } = puts[0]
+  assert.equal(action, 'PUT /contents/cafe/index.html')
+  assert.equal(body.branch, 'gh-pages')
+  assert.equal(body.sha, undefined)
+  assert.deepEqual(body.author, actor)
+  assert.deepEqual(body.committer, actor)
+  assert.equal(Buffer.from(body.content, 'base64').toString(), pagesDocument('cafe', files))
+  sourceAlreadyPushed()
+  const retry = await sync.push(snapshot, code)
+  assert.equal(retry.changed, false)
+  assert.equal(retry.previewUrl, previewUrl)
+  assert.ok(calls.every((c) => c.action.startsWith('GET ')))
+})
+
+test('网页写入失败后只补部署，不重复提交源码，更新时校验网页 SHA', async () => {
+  remote.pages = site
+  const oldPage = pagesDocument('cafe', { ...files, html: '旧版' })
+  remote.page = {
+    type: 'file',
+    encoding: 'base64',
+    content: Buffer.from(oldPage).toString('base64'),
+    sha: blob(oldPage),
+  }
+  remote.rejectPage = true
+  const sync = createGitHubSync('cafe')
+  const result = await sync.push(snapshot, code)
+  assert.equal(result.previewUrl, null)
+  assert.ok(result.pagesError)
+  assert.equal(sync.lastSnapshotId, snapshot.id)
+  sourceAlreadyPushed()
+  remote.rejectPage = false
+  const retry = await sync.push(snapshot, code)
+  assert.equal(retry.previewUrl, previewUrl)
+  assert.equal(retry.changed, false)
+  assert.deepEqual(
+    calls.filter((c) => !c.action.startsWith('GET ')).map((c) => c.action),
+    ['PUT /contents/cafe/index.html'],
+  )
+  assert.equal(calls.at(-1).body.sha, blob(oldPage))
+})
+
+test('未确认 Pages、源分支变动、站点设置不符或网页非本项目时不写网页', async () => {
+  remote.pages = site
+  assert.equal((await (await post()).json()).previewUrl, null)
+  assert.equal(calls.at(-1).action, 'PATCH /git/refs/heads/main')
+  sourceAlreadyPushed()
+  for (const problem of [
+    { pages: { ...site, source: { branch: 'main', path: '/docs' } } },
+    {
+      page: { type: 'file', encoding: 'base64', content: Buffer.from('other').toString('base64'), sha: old },
+    },
+    { newer: true },
+  ]) {
+    Object.assign(remote, { pages: site, page: undefined, newer: false }, problem)
+    const receipt = await (await post(pagesInput)).json()
+    assert.equal(receipt.previewUrl, null)
+    assert.ok(receipt.pagesError)
+    assert.ok(calls.every((c) => c.action.startsWith('GET ')))
+  }
 })
 
 test('有同步记录时在原目录上更新，拒绝非白名单文件进入版本库', async () => {
@@ -330,19 +457,7 @@ test('提交后断网，重新同步相同内容时不重复提交', async () =>
   remote.interrupted = true
   await assert.rejects(sync.push(snapshot, code), /未能确认/)
   assert.equal(sync.lastSnapshotId, null)
-  remote.listing.tree = [
-    { path: dir, type: 'tree', sha: projectTree },
-    ...calls[4].body.tree.map((entry) => {
-      const bytes = Buffer.from(entry.content)
-      return {
-        path: dir + '/' + entry.path,
-        type: 'blob',
-        mode: '100644',
-        sha: createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'),
-      }
-    }),
-  ]
-  calls = []
+  sourceAlreadyPushed()
   const result = await sync.push(snapshot, code)
   assert.equal(result.changed, false)
   assert.equal(result.commitUrl, null)

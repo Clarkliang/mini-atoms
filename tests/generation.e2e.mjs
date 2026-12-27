@@ -52,6 +52,8 @@ test('模拟实时工具调用、增量修改、启动修复、停止、重试�
           .catch(() => {})
       }
       if (target.pathname === '/api/github/sync') {
+        if (request.headers().authorization === 'Bearer ' + access)
+          return route.fulfill({ status: 401, json: { error: '请核对 ATOMS_SYNC_CODE 的值。' } })
         if (request.headers().authorization !== 'Bearer ' + owner) errors.push('bad publish credentials')
         published.push(body)
         const changed = published.length === 1
@@ -64,6 +66,7 @@ test('模拟实时工具调用、增量修改、启动修复、停止、重试�
             commit,
             commitUrl: changed ? repo + '/commit/' + commit : null,
             folderUrl: repo + '/tree/' + commit + '/projects/' + body.projectId,
+            previewUrl: 'https://test-owner.github.io/mini-atoms-projects/' + body.projectId + '/',
           },
         })
       }
@@ -112,7 +115,23 @@ test('模拟实时工具调用、增量修改、启动修复、停止、重试�
     await btn('重新尝试').click()
     await btn('查看版本 3').waitFor()
     await btn('发布到 GitHub').click()
-    await page.getByPlaceholder('输入 ATOMS_SYNC_CODE').fill(owner)
+    const password = page.getByPlaceholder('输入 ATOMS_SYNC_CODE')
+    const dialog = page.getByRole('dialog', { name: '发布到 GitHub' })
+    const appLink = dialog.getByRole('link', { name: '打开应用' })
+    await dialog.getByText(/GitHub Pages 会自动部署/).waitFor()
+    assert.equal(await appLink.count(), 0)
+    await dialog.getByText(/\.env\.local/).waitFor()
+    await password.fill('ATOMS_SYNC_CODE=' + owner)
+    await btn('公开发布').click()
+    await dialog.getByRole('alert').filter({ hasText: '只粘贴口令值' }).waitFor()
+    assert.equal(await password.inputValue(), '')
+    await password.fill(access)
+    page.once('dialog', (d) => d.accept())
+    await btn('公开发布').click()
+    await dialog.getByRole('alert').filter({ hasText: 'ATOMS_SYNC_CODE' }).waitFor()
+    assert.equal(await password.inputValue(), '')
+    await password.fill(owner)
+    assert.equal(await dialog.getByRole('alert').count(), 0)
     page.once('dialog', (d) => d.dismiss())
     await btn('公开发布').click()
     assert.equal(published.length, 0)
@@ -124,17 +143,47 @@ test('模拟实时工具调用、增量修改、启动修复、停止、重试�
     assert.equal(published[0].baseTree, null)
     assert.equal(published[0].confirmedPublicRepo, 'test-owner/mini-atoms-projects')
     assert.deepEqual(Object.keys(published[0].files), ['html', 'css', 'js'])
-    const dialog = page.getByRole('dialog', { name: '发布到 GitHub' })
+    const previewUrl = 'https://test-owner.github.io/mini-atoms-projects/' + published[0].projectId + '/'
+    assert.equal(published[0].confirmedPagesUrl, previewUrl)
+    assert.equal(await appLink.getAttribute('href'), previewUrl)
+    assert.equal(await appLink.getAttribute('target'), '_blank')
+    await dialog.getByRole('link', { name: '查看提交' }).waitFor()
+    await page.setViewportSize({ width: 360, height: 780 })
+    assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    // 仅在测试页面记录复制结果，不访问系统剪贴板。
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: async (text) => {
+            window.copiedAddress = text
+          },
+        },
+      })
+    })
+    await btn('复制地址').click()
+    await btn('已复制').waitFor()
+    assert.equal(await page.evaluate(() => window.copiedAddress), previewUrl)
     assert.equal(await dialog.getByRole('alert').count(), 0)
+    await page.setViewportSize({ width: 1310, height: 820 })
     await btn('关闭').click()
     await page.reload({ waitUntil: 'networkidle' })
     await btn('发布到 GitHub').getByText('已发布', { exact: true }).waitFor()
     await btn('发布到 GitHub').click()
     assert.equal(await page.getByPlaceholder('输入 ATOMS_SYNC_CODE').inputValue(), '')
+    await dialog.getByText('上次公开的应用').waitFor()
+    assert.equal(await appLink.getAttribute('href'), previewUrl)
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: undefined })
+    })
+    await btn('复制地址').click()
+    await dialog.getByRole('alert').filter({ hasText: '手动复制' }).waitFor()
+    await dialog.getByText(previewUrl, { exact: true }).waitFor()
+    assert.equal(published.length, 1)
     await page.getByPlaceholder('输入 ATOMS_SYNC_CODE').fill(owner)
     page.once('dialog', (d) => d.accept())
     await btn('公开发布').click()
     await dialog.getByText('当前源码与远端一致').waitFor()
+    assert.equal(await appLink.getAttribute('href'), previewUrl)
     assert.equal(await dialog.getByRole('alert').count(), 0)
     assert.equal(published.length, 2)
     assert.deepEqual(published[1], { ...published[0], baseTree: 'a'.repeat(40) })
@@ -159,7 +208,10 @@ test('模拟实时工具调用、增量修改、启动修复、停止、重试�
     await preview.click()
     assert.equal(await preview.innerText(), '2')
     // 浏览器可能在移除失败候选前转发这条异常。上面已单独断言诊断内容及修复请求次数。
-    assert.deepEqual(errors.filter(message => message !== '测试启动错误'), [])
+    assert.deepEqual(
+      errors.filter((message) => message !== '测试启动错误'),
+      [],
+    )
     assert.ok(errors.length <= 1)
   } finally {
     await browser.close()

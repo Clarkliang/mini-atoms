@@ -539,6 +539,30 @@ dialog::backdrop {
   min-height: 40px;
   padding: 8px 18px;
 }
+.publishedApp code {
+  display: block;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f6f8fc;
+  overflow-wrap: anywhere;
+  user-select: all;
+  font-size: 12px;
+}
+.publishedApp .actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.publishedApp .btn {
+  flex: 1;
+  padding: 8px 10px;
+}
+form .publishedApp {
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
 .projectList {
   margin-top: 14px;
   max-height: 57dvh;
