@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { randomBytes } from 'node:crypto'
+import { chromium } from 'playwright'
+
+const url = process.env.STUDIO_URL
+const fake = () => randomBytes(24).toString('hex')
+const access = fake(),
+  owner = fake()
+const html = '<button id="count">0</button>'
+const js =
+  'document.getElementById("count").onclick = function(){ this.textContent = Number(this.textContent)+1 }'
+const files = (data) => Object.entries(data).map(([name, content]) => ({ name, content }))
+
+test('模拟实时工具调用、增量修改、启动修复、停止、重试、发布和导入', { timeout: 60_000 }, async () => {
+  assert.ok(url?.startsWith('http://127.0.0.1:'))
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROME_PATH || undefined,
+  })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1310, height: 820 } })
+    page.setDefaultTimeout(8000)
+    const requests = [],
+      published = [],
+      errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    let action = 'first',
+      release
+    await page.route('**/*', async (route) => {
+      const request = route.request()
+      const target = new URL(request.url())
+      if (target.origin !== url) return route.abort()
+      if (request.method() === 'GET') return route.continue()
+      const body = request.postDataJSON()
+      if (target.pathname === '/api/agent') {
+        if (request.headers().authorization !== 'Bearer ' + access) errors.push('bad agent credentials')
+        requests.push(body)
+        if (action === 'wait')
+          await new Promise((resolve) => {
+            release = resolve
+          })
+        if (action === 'error') return route.fulfill({ status: 502, json: { error: '模拟服务失败' } })
+        const result =
+          action === 'first'
+            ? { html, css: '', js }
+            : action === 'break' && !body.diagnostic
+              ? { js: 'throw new Error("测试启动错误")' }
+              : { js: js.replace('+1', '+2') }
+        return route
+          .fulfill({ json: { mode: 'live', summary: '计数器', files: files(result) } })
+          .catch(() => {})
+      }
+      if (target.pathname === '/api/github/sync') {
+        if (request.headers().authorization !== 'Bearer ' + owner) errors.push('bad publish credentials')
+        published.push(body)
+        const changed = published.length === 1
+        const repo = 'https://github.com/test-owner/mini-atoms-projects'
+        const commit = 'b'.repeat(40)
+        return route.fulfill({
+          json: {
+            changed,
+            tree: 'a'.repeat(40),
+            commit,
+            commitUrl: changed ? repo + '/commit/' + commit : null,
+            folderUrl: repo + '/tree/' + commit + '/projects/' + body.projectId,
+          },
+        })
+      }
+      return route.abort()
+    })
+    const btn = (name) => page.getByRole('button', { name, exact: true })
+    const preview = page.frameLocator('div:not([inert]) > iframe[title="应用预览"]').locator('#count')
+    const prompt = page.getByLabel('描述修改需求')
+    const send = async (txt) => {
+      await prompt.fill(txt)
+      await btn('发送修改').click()
+    }
+    await page.goto(url, { waitUntil: 'networkidle' })
+    await page.getByLabel('描述应用').fill('测试计数器')
+    await btn('生成应用').click()
+    await page.getByPlaceholder('输入 DEMO_ACCESS_CODE').fill(access)
+    await btn('确认并生成').click()
+    await preview.click()
+    assert.equal(await preview.innerText(), '1')
+    action = 'break'
+    await send('每次加 2')
+    await btn('查看版本 2').waitFor()
+    assert.equal(requests.length, 3)
+    assert.equal(requests[1].files.js, js)
+    assert.match(requests[2].diagnostic, /测试启动错误/)
+    await preview.click()
+    assert.equal(await preview.innerText(), '2')
+    action = 'wait'
+    await send('取消这条')
+    await btn('停止生成').waitFor()
+    await page.waitForFunction(() => document.querySelector('.progress') !== null)
+    await btn('停止生成').click()
+    release?.()
+    await btn('发送修改').waitFor()
+    assert.equal(requests.filter((r) => r.goal === '取消这条').length, 1)
+    assert.equal(await preview.innerText(), '2')
+    action = 'error'
+    await send('保留原有界面')
+    await page.getByText('模拟服务失败', { exact: false }).waitFor()
+    assert.deepEqual(
+      requests.map((r) => r.goal),
+      ['测试计数器', '每次加 2', '每次加 2', '取消这条', '保留原有界面'],
+    )
+    assert.equal(await preview.innerText(), '2')
+    action = 'ok'
+    await btn('重新尝试').click()
+    await btn('查看版本 3').waitFor()
+    await btn('发布到 GitHub').click()
+    await page.getByPlaceholder('输入 ATOMS_SYNC_CODE').fill(owner)
+    page.once('dialog', (d) => d.dismiss())
+    await btn('公开发布').click()
+    assert.equal(published.length, 0)
+    await page.getByPlaceholder('输入 ATOMS_SYNC_CODE').fill(owner)
+    page.once('dialog', (d) => d.accept())
+    await btn('公开发布').click()
+    await page.getByText('已发布到 GitHub').waitFor()
+    assert.equal(published.length, 1)
+    assert.equal(published[0].baseTree, null)
+    assert.equal(published[0].confirmedPublicRepo, 'test-owner/mini-atoms-projects')
+    assert.deepEqual(Object.keys(published[0].files), ['html', 'css', 'js'])
+    const dialog = page.getByRole('dialog', { name: '发布到 GitHub' })
+    assert.equal(await dialog.getByRole('alert').count(), 0)
+    await btn('关闭').click()
+    await page.reload({ waitUntil: 'networkidle' })
+    await btn('发布到 GitHub').getByText('已发布', { exact: true }).waitFor()
+    await btn('发布到 GitHub').click()
+    assert.equal(await page.getByPlaceholder('输入 ATOMS_SYNC_CODE').inputValue(), '')
+    await page.getByPlaceholder('输入 ATOMS_SYNC_CODE').fill(owner)
+    page.once('dialog', (d) => d.accept())
+    await btn('公开发布').click()
+    await dialog.getByText('当前源码与远端一致').waitFor()
+    assert.equal(await dialog.getByRole('alert').count(), 0)
+    assert.equal(published.length, 2)
+    assert.deepEqual(published[1], { ...published[0], baseTree: 'a'.repeat(40) })
+    const folder = await dialog.getByRole('link', { name: '查看项目' }).getAttribute('href')
+    assert.ok(folder.endsWith('/projects/' + published[0].projectId))
+    assert.ok([access, owner].every((s) => !JSON.stringify([published, requests]).includes(s)))
+    await btn('关闭').click()
+    const saved = page.waitForEvent('download')
+    await btn('导出源码').click()
+    const dl = await saved
+    await btn('返回首页').click()
+    const chooser = page.waitForEvent('filechooser')
+    await btn('导入源码').click()
+    await (
+      await chooser
+    ).setFiles({
+      name: 'counter.json',
+      mimeType: 'application/json',
+      buffer: await (await import('node:fs/promises')).readFile(await dl.path()),
+    })
+    await btn('信任并运行').click()
+    await preview.click()
+    assert.equal(await preview.innerText(), '2')
+    // 浏览器可能在移除失败候选前转发这条异常。上面已单独断言诊断内容及修复请求次数。
+    assert.deepEqual(errors.filter(message => message !== '测试启动错误'), [])
+    assert.ok(errors.length <= 1)
+  } finally {
+    await browser.close()
+  }
+})

@@ -1,0 +1,219 @@
+.codeView {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  border: 1px solid #1c2331;
+  border-radius: 14px;
+  overflow: hidden;
+  color: #dae2f1;
+  background: #151b26;
+  color-scheme: dark;
+}
+.sourceBar,
+.sourceFoot {
+  display: flex;
+  align-items: center;
+  flex: none;
+  color: #a5b1c6;
+  background: #1c2330;
+}
+.sourceBar {
+  border-bottom: 1px solid #ffffff14;
+  padding: 0 9px 0 3px;
+}
+.codeView button {
+  font-size: 13px;
+  gap: 6px;
+}
+.codeView button:focus-visible,
+.codeView pre:focus-visible {
+  outline: 2px solid #8cb5ff;
+  outline-offset: -2px;
+}
+.codeView button:not(:disabled):hover {
+  color: #fff;
+  background: #ffffff0c;
+}
+.sourceFile {
+  height: 46px;
+  padding: 0 14px;
+  position: relative;
+}
+.sourceFile[aria-pressed='true'] {
+  color: #f3f7ff;
+  box-shadow: inset 0 -2px #84aaff;
+  background: #ffffff06;
+}
+.sourceFile.html svg {
+  color: #ffa58d;
+}
+.sourceFile.css svg {
+  color: #83baff;
+}
+.sourceFile.js svg {
+  color: #f8d67a;
+}
+.sourceFile i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #78a5ff;
+}
+.sourceCopy,
+.sourceDiff {
+  border-radius: 7px;
+  height: 32px;
+  min-width: 32px;
+}
+.sourceDiff {
+  padding: 0 9px;
+  margin-right: 4px;
+}
+.codeView .sourceDiff[aria-pressed='true'],
+.codeView .sourceDiff[aria-pressed='true']:hover {
+  background: #315080;
+  color: #ecf4ff;
+}
+.codeView pre {
+  flex: 1;
+  position: relative;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+  padding: 15px 0 26px;
+}
+.codeView code {
+  font:
+    13px/1.8 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+.sourceRow {
+  display: flex;
+  padding: 0 14px 0 4px;
+}
+.sourceRow:hover {
+  box-shadow: inset 0 0 0 999px #ffffff06;
+}
+.sourceRow i,
+.sourceRow b {
+  user-select: none;
+  font-style: normal;
+  text-align: right;
+  flex: none;
+  font-size: 12px;
+  line-height: 1.95;
+  width: 5.6ch;
+  color: #8492a9;
+}
+.sourceRow b {
+  width: 2.4ch;
+}
+.sourceRow > span {
+  min-width: 0;
+  padding-left: 17px;
+}
+.sourceRow.add {
+  background: #18423799;
+}
+.sourceRow.del {
+  background: #572b3999;
+}
+.sourceRow.add b,
+.sourcePlus {
+  color: #80e6bd;
+}
+.sourceRow.del b,
+.sourceMinus {
+  color: #ff9faa;
+}
+.sourceBlank {
+  color: #a5b1c6;
+  padding: 0 20px;
+}
+.syntax-comment {
+  color: #8a9cb7;
+}
+.syntax-string {
+  color: #aeebc1;
+}
+.syntax-number {
+  color: #ffbd8f;
+}
+.syntax-tag {
+  color: #ff9ba8;
+}
+.syntax-keyword {
+  color: #d4abff;
+}
+.syntax-property {
+  color: #8cc8ff;
+}
+.syntax-function {
+  color: #f9d996;
+}
+.sourceFoot {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  min-height: 33px;
+  padding: 0 15px;
+  gap: 10px;
+  border-top: 1px solid #ffffff12;
+}
+.sourceFoot button {
+  width: 30px;
+  height: 30px;
+}
+@container (max-width: 550px) {
+  .sourceBar {
+    padding: 0 4px;
+  }
+  .sourceFile {
+    padding: 0 8px;
+    height: 43px;
+  }
+  .codeView button {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .sourceFile svg,
+  .sourceDiff span {
+    display: none;
+  }
+  .sourceDiff {
+    padding: 0;
+    margin-right: 1px;
+  }
+  .codeView code {
+    font-size: 12px;
+  }
+  .sourceRow {
+    padding: 0 8px 0 0;
+  }
+  .sourceRow i,
+  .sourceRow b {
+    font-size: 11px;
+  }
+  .sourceRow > span {
+    padding-left: 10px;
+  }
+}
+@container (max-width: 340px) {
+  .sourceFile {
+    padding: 0 5px;
+  }
+  .sourceFile i {
+    position: absolute;
+    bottom: 5px;
+  }
+  .sourceFoot {
+    padding: 0 7px;
+    gap: 6px;
+  }
+}

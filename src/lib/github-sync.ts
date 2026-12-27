@@ -1,0 +1,74 @@
+import type { Snapshot } from './project-store'
+
+type Receipt = {
+  changed: boolean
+  commit: string
+  tree: string
+  folderUrl: string
+  commitUrl: string | null
+}
+
+// 每次打开项目时创建一个实例，切换项目时重建。只在宿主页面调用。
+export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atoms-projects') {
+  if (
+    !/^[a-zA-Z0-9-]+\/mini-atoms-projects$/.test(repo) ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(projectId)
+  )
+    throw new Error('请检查仓库全名和项目 ID。')
+  const key = 'mini-atoms:public:' + repo + ':' + projectId
+  let previous = localStorage.getItem(key)
+  let active = false
+  return {
+    get busy() {
+      return active
+    },
+    get lastSnapshotId(): string | null {
+      return previous && JSON.parse(previous).id
+    },
+    async push(snapshot: Snapshot, code: string) {
+      if (active) throw new Error('正在同步，请稍候。')
+      if (!snapshot || snapshot.projectId !== projectId) throw new Error('请选择当前项目已保存的版本。')
+      if (previous !== localStorage.getItem(key)) throw new Error('其他窗口已同步，请刷新项目。')
+      const { html, css, js } = snapshot.files
+      const baseTree = previous ? JSON.parse(previous).tree : null
+      const id = snapshot.id
+      const confirmed = window.confirm(
+        [
+          '公开发布 v' + snapshot.number + ' 到 ' + repo + '/projects/' + projectId + ' ？',
+          'index.html、styles.css、app.js 和 source.json 将对所有人可见，内容可能在历史记录中保留。',
+          '空仓库会先创建 README.md。请确认源码不含密钥或私人资料。',
+        ].join('\n'),
+      )
+      if (!confirmed) throw new DOMException('已取消公开发布。', 'AbortError')
+      active = true
+      try {
+        const response = await fetch('/api/github/sync', {
+          method: 'POST',
+          cache: 'no-store',
+          redirect: 'error',
+          mode: 'same-origin',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + code },
+          body: JSON.stringify({ projectId, baseTree, files: { html, css, js }, confirmedPublicRepo: repo }),
+        })
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error || '同步失败。')
+        const receipt = result as Receipt
+        // 回执只存本地快照 ID 和 Git 目录标识。未记录时可用同一版本再次确认。
+        let recorded = false
+        try {
+          if (previous === localStorage.getItem(key)) {
+            const next = JSON.stringify({ id, tree: receipt.tree })
+            localStorage.setItem(key, next)
+            previous = next
+            recorded = true
+          }
+        } catch {
+          /* 远端已成功，本地空间不足不改变远端结果。 */
+        }
+        return { ...receipt, id, recorded }
+      } finally {
+        active = false
+      }
+    },
+  }
+}

@@ -1,0 +1,50 @@
+# 环境变量与凭证
+.env
+.env.*
+!.env.example
+.envrc
+*.env
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+auth.json
+credentials.json
+service-account*.json
+.codex/
+.vercel/
+.aws/
+.ssh/
+secrets/
+local-codex-route.ts
+.env*.bak
+
+# Next.js 与依赖
+node_modules/
+.next/
+out/
+build/
+dist/
+next-env.d.ts
+*.tsbuildinfo
+
+# 测试、缓存与日志
+coverage/
+playwright-report/
+test-results/
+.cache/
+.turbo/
+.swc/
+.eslintcache
+*.log
+*.log.*
+logs/
+*.har
+
+# 本地编辑器与系统文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AGENT_MODE: sample
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.22.3'
+          package-manager-cache: false
+      - name: Check types, run offline tests and build
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Test previews and user flows with mocked external services
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          npm run test:browser
+          npm run test:e2e
+      - name: Verify the static demo without API access
+        run: |
+          npm run build:demo
+          test ! -e out/api
+          python3 -m http.server 3211 --bind 127.0.0.1 --directory out &
+          demo_pid=$!
+          trap 'kill "$demo_pid"' EXIT
+          STUDIO_URL=http://127.0.0.1:3211 node --test --test-concurrency=1 tests/demo.e2e.mjs tests/studio.e2e.mjs

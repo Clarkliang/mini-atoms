@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { chromium } from 'playwright'
+import test from 'node:test'
+
+test('静态公开版：在手机上回放两轮生成、查看差异、导出并恢复，不访问 API', { timeout: 90_000 }, async () => {
+  const url = new URL(process.env.STUDIO_URL || 'http://127.0.0.1:3211')
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' })
+    page.setDefaultTimeout(14000)
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    await page.route('**/*', (route) => {
+      const req = route.request()
+      const target = new URL(req.url())
+      if (req.method() === 'GET' && target.origin === url.origin && !target.pathname.startsWith('/api/'))
+        return route.continue()
+      errors.push(req.method() + ' ' + target.pathname)
+      return route.abort()
+    })
+    const btn = (name) => page.getByRole('button', { name, exact: true })
+    const frame = page.frameLocator('div:not([inert]) > iframe[title="应用预览"]')
+    await page.goto(url.href, { waitUntil: 'networkidle' })
+    await btn('纸间阅读').click()
+    await btn('开始回放').click()
+    await frame.locator('#add').click()
+    assert.equal(await frame.locator('#count').innerText(), '5')
+    assert.equal(await frame.locator('#goal20').count(), 0)
+    assert.equal(await btn('发布到 GitHub').count(), 0)
+    await btn('增加目标').click()
+    await frame.locator('#goal20').click()
+    for (let n = 0; n < 3; n++) await frame.locator('#add').click()
+    assert.equal(await frame.locator('#percent').innerText(), '75%')
+    await btn('代码').click()
+    await btn('对比版本').click()
+    await page.locator('.sourceRow.add').first().waitFor()
+    await btn('app.js').click()
+    await page.locator('.sourceRow.del').first().waitFor()
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await btn('预览').click()
+    assert.equal(await frame.locator('#count').innerText(), '15')
+    const download = page.waitForEvent('download')
+    await btn('导出源码').click()
+    const expected = await readFile(new URL('../src/lib/examples/reading-v2.json', import.meta.url))
+    assert.ok(expected.equals(await readFile(await (await download).path())))
+    await page.reload({ waitUntil: 'networkidle' })
+    await frame.locator('#goal50').click()
+    await frame.locator('#add').click()
+    assert.equal(await frame.locator('#percent').innerText(), '10%')
+    await btn('对话').click()
+    await btn('查看版本 1').click()
+    await frame.locator('#goal50').waitFor({ state: 'detached' })
+    await btn('回到 v2').click()
+    await frame.locator('#goal50').waitFor()
+    assert.equal(await page.locator('.versionPick option').count(), 2)
+    assert.deepEqual(errors, [])
+  } finally {
+    await browser.close()
+  }
+})
