@@ -301,7 +301,12 @@ function PublishedApp({ href, receipt }: { href: string; receipt?: PublishReceip
   }
   return (
     <div className="publishedApp">
-      <b>{receipt ? '应用地址' : '上次公开的应用'}</b>
+      <div className="publishedHead">
+        <b>{receipt ? '应用地址' : '上次公开的应用'}</b>
+        <a href={new URL('../', href).href} target="_blank" rel="noreferrer">
+          应用广场 <ArrowUpRight size={14} />
+        </a>
+      </div>
       <code>{href}</code>
       <p className="helper">GitHub Pages 需要时间部署。若暂时打不开或仍显示旧版，请稍后刷新。</p>
       <div className="actions">
@@ -415,7 +420,7 @@ export function PublishDialog({
           {sync?.hasPreview && <PublishedApp href={sync.previewUrl} />}
           <p className="helper">
             v{snapshot.number} 的 index.html、styles.css、app.js 和 source.json 将公开并可能保留在历史中。
-            GitHub Pages 会自动部署应用，任何人都能打开运行。请先审阅代码，确认可信且不含敏感内容。
+            GitHub Pages 会将应用列入公开的应用广场。请先审阅代码，确认可信且不含敏感内容。
           </p>
           <label className="field">
             <span>

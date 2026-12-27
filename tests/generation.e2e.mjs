@@ -118,7 +118,7 @@ test('模拟实时工具调用、增量修改、启动修复、停止、重试�
     const password = page.getByPlaceholder('输入 ATOMS_SYNC_CODE')
     const dialog = page.getByRole('dialog', { name: '发布到 GitHub' })
     const appLink = dialog.getByRole('link', { name: '打开应用' })
-    await dialog.getByText(/GitHub Pages 会自动部署/).waitFor()
+    await dialog.getByText(/GitHub Pages 会将应用列入公开的应用广场/).waitFor()
     assert.equal(await appLink.count(), 0)
     await dialog.getByText(/\.env\.local/).waitFor()
     await password.fill('ATOMS_SYNC_CODE=' + owner)
@@ -146,6 +146,10 @@ test('模拟实时工具调用、增量修改、启动修复、停止、重试�
     const previewUrl = 'https://test-owner.github.io/mini-atoms-projects/' + published[0].projectId + '/'
     assert.equal(published[0].confirmedPagesUrl, previewUrl)
     assert.equal(await appLink.getAttribute('href'), previewUrl)
+    assert.equal(
+      await dialog.getByRole('link', { name: '应用广场' }).getAttribute('href'),
+      'https://test-owner.github.io/mini-atoms-projects/',
+    )
     assert.equal(await appLink.getAttribute('target'), '_blank')
     await dialog.getByRole('link', { name: '查看提交' }).waitFor()
     await page.setViewportSize({ width: 360, height: 780 })

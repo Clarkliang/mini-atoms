@@ -44,7 +44,7 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
         [
           '公开发布 v' + snapshot.number + ' 到 ' + repo + '/projects/' + projectId + ' ？',
           'index.html、styles.css、app.js 和 source.json 将对所有人可见，内容可能在历史记录中保留。',
-          '已启用 GitHub Pages 时，将公开运行并更新此地址的应用：' + previewUrl,
+          '已启用 GitHub Pages 时，应用会出现在公开的应用广场。访问地址为 ' + previewUrl,
           '空仓库会先创建 README.md。请确认源码不含密钥或私人资料。',
         ].join('\n'),
       )

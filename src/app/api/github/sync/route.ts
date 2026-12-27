@@ -2,6 +2,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { pagesUrl } from '../../../../lib/pages-url.ts'
 import { pageMarker, pagesDocument } from '../../../../lib/pages-document.ts'
+import { galleryDocument, galleryEntry, readGallery } from '../../../../lib/pages-gallery.ts'
 
 export const runtime = 'nodejs'
 const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/
@@ -172,7 +173,39 @@ export async function POST(req: Request) {
     }
     return { author: actor, committer: actor }
   }
-  // 保留现有的根站点和其他项目。仅更新本服务创建的项目入口，不修改仓库设置。
+  type Entry = { path: string; type: string; mode: string; sha: string }
+  async function readTree(head: string) {
+    const root = sha((await github('/git/commits/' + head)).tree.sha)
+    const listing = await github('/git/trees/' + root + '?recursive=1')
+    if (listing.truncated !== false || !Array.isArray(listing.tree)) return null
+    const paths = new Map<string, Entry>(listing.tree.map((e: Entry) => [e.path, e]))
+    return { root, paths }
+  }
+  async function commitTree(branch: 'main' | 'gh-pages', parent: string, tree: string, message: string) {
+    const commit = sha(
+      (
+        await github('/git/commits', 'POST', {
+          ...(await attribution()),
+          message,
+          parents: [parent],
+          tree,
+        })
+      ).sha,
+    )
+    const ref = await github('/git/refs/heads/' + branch, 'PATCH', { sha: commit, force: false })
+    if (ref.object?.sha !== commit) throw new Error()
+    return commit
+  }
+  async function readBlob(entry: Entry) {
+    if (entry.type !== 'blob' || entry.mode !== '100644') throw new Error('非普通网页文件')
+    const blob = await github('/git/blobs/' + sha(entry.sha))
+    if (blob.encoding !== 'base64' || typeof blob.content !== 'string') throw new Error('网页无法读取')
+    const text = Buffer.from(blob.content, 'base64').toString('utf8')
+    if (blobId(text) !== entry.sha) throw new Error('网页内容不完整')
+    return text
+  }
+
+  // 在同一份 gh-pages 快照上生成项目和列表，单次快进提交，避免半发布。
   async function publishPage(commit: string) {
     const site = await github('/pages')
     if (
@@ -183,36 +216,79 @@ export async function POST(req: Request) {
     )
       return '请检查 Pages 是否从 gh-pages 根目录发布，并使用默认域名。'
 
-    const path = '/contents/' + projectId + '/index.html'
-    const html = pagesDocument(projectId, input.files)
-    const expected = blobId(html)
-    let existing: string | undefined
-    try {
-      const previous = await github(path + '?ref=gh-pages')
-      if (
-        previous.type !== 'file' ||
-        previous.encoding !== 'base64' ||
-        !Buffer.from(previous.content, 'base64').toString('utf8').startsWith(pageMarker(projectId))
-      )
-        return '目标路径已有其他网页，已停止覆盖。请检查 gh-pages 分支。'
-      existing = sha(previous.sha)
-      if (existing === expected) return
-    } catch (e) {
-      if (e !== 404) throw e
+    const head = sha((await github('/git/ref/heads/gh-pages')).object.sha)
+    const snapshot = await readTree(head)
+    if (!snapshot) return '无法完整读取 Pages 分支，已停止更新。'
+    const { root, paths } = snapshot
+    const home = paths.get('index.html')
+    let entries: ReturnType<typeof readGallery> = []
+    if (home) {
+      try {
+        entries = readGallery(await readBlob(home))
+      } catch {
+        return '无法确认根目录首页为 Mini Atoms 应用广场，已停止覆盖。请检查 gh-pages 分支。'
+      }
     }
 
-    // 双分支不能同时提交。写网页前复核源码，目标文件也必须仍是刚才读到的版本。
-    const identity = await attribution()
+    const path = projectId + '/index.html'
+    const html = pagesDocument(projectId, input.files)
+    const expected = blobId(html)
+    const previous = paths.get(path)
+    if (
+      (paths.has(projectId) && paths.get(projectId)?.type !== 'tree') ||
+      (previous &&
+        (previous.mode !== '100644' ||
+          previous.type !== 'blob' ||
+          (previous.sha !== expected && !(await readBlob(previous)).startsWith(pageMarker(projectId)))))
+    )
+      return '目标路径已有其他网页，已停止覆盖。请检查 gh-pages 分支。'
+
+    // 从实际发布的文件恢复漏项，删除失效链接。未变的条目复用元数据，不逐个请求应用。
+    const apps = new Map(
+      entries
+        .filter(({ id, sha }) => {
+          const file = paths.get(id + '/index.html')
+          return file?.type === 'blob' && file.mode === '100644' && file.sha === sha
+        })
+        .map((app) => [app.id, app]),
+    )
+    for (const [name, file] of paths) {
+      const id = name.split('/')[0]
+      if (
+        name !== id + '/index.html' ||
+        !idPattern.test(id) ||
+        id === projectId ||
+        apps.has(id) ||
+        file.type !== 'blob' ||
+        file.mode !== '100644'
+      )
+        continue
+      const page = await readBlob(file)
+      if (page.startsWith(pageMarker(id))) apps.set(id, galleryEntry(id, page, file.sha))
+    }
+    const current = galleryEntry(projectId, html, expected)
+    const cards = apps.has(projectId)
+      ? [...apps.set(projectId, current).values()]
+      : [current, ...apps.values()]
+    const index = galleryDocument(cards, repo)
+    const changes = [
+      { path, content: html },
+      { path: 'index.html', content: index },
+    ]
+      .filter((file) => paths.get(file.path)?.sha !== blobId(file.content))
+      .map((file) => ({ ...file, type: 'blob', mode: '100644' }))
+    if (!changes.length) return
+
+    await attribution()
     if (sha((await github('/git/ref/heads/main')).object.sha) !== commit)
       return '源码分支已更新，请核对版本后重试。'
-    const saved = await github(path, 'PUT', {
-      ...identity,
-      branch: 'gh-pages',
-      message: 'Publish ' + projectId + ' from ' + commit.slice(0, 7),
-      content: Buffer.from(html).toString('base64'),
-      sha: existing,
-    })
-    if (saved.content?.sha !== expected) throw new Error('unconfirmed_page')
+    const next = sha((await github('/git/trees', 'POST', { base_tree: root, tree: changes })).sha)
+    await commitTree(
+      'gh-pages',
+      head,
+      next,
+      'Publish ' + projectId + ' and update gallery from ' + commit.slice(0, 7),
+    )
   }
 
   async function receipt(changed: boolean, commit: string, tree: string) {
@@ -276,12 +352,9 @@ export async function POST(req: Request) {
       if ((await github('/git/ref/heads/main')).object?.sha !== head)
         return error('初始化后分支已发生变化，请检查 GitHub 后重试。', 409)
     }
-    const root = sha((await github('/git/commits/' + head)).tree.sha)
-    const listing = await github('/git/trees/' + root + '?recursive=1')
-    if (listing.truncated !== false || !Array.isArray(listing.tree))
-      return error('无法完整检查远端目录，已停止同步。', 409)
-    type Entry = { path: string; type: string; mode: string; sha: string }
-    const paths = new Map<string, Entry>(listing.tree.map((e: Entry) => [e.path, e]))
+    const snapshot = await readTree(head)
+    if (!snapshot) return error('无法完整检查远端目录，已停止同步。', 409)
+    const { root, paths } = snapshot
     const folder = paths.get(dir)
     if (['projects', dir].some((p) => paths.has(p) && paths.get(p)?.type !== 'tree'))
       return error('目标路径已被其他文件使用。', 409)
@@ -297,7 +370,7 @@ export async function POST(req: Request) {
     if (current !== baseTree) return error('远端目录已变化或缺少同步记录。请先对比版本，或另建项目。', 409)
 
     // 两层均以已有目录为基准。保留其他项目及同目录内额外的文件。
-    const identity = await attribution()
+    await attribution()
     const projectTree = sha(
       (
         await github('/git/trees', 'POST', {
@@ -314,18 +387,7 @@ export async function POST(req: Request) {
         })
       ).sha,
     )
-    const commit = sha(
-      (
-        await github('/git/commits', 'POST', {
-          ...identity,
-          message: 'Sync ' + dir,
-          parents: [head],
-          tree: nextRoot,
-        })
-      ).sha,
-    )
-    const ref = await github('/git/refs/heads/main', 'PATCH', { sha: commit, force: false })
-    if (ref.object?.sha !== commit) throw new Error()
+    const commit = await commitTree('main', head, nextRoot, 'Sync ' + dir)
     return receipt(true, commit, projectTree)
   } catch (e) {
     if (e instanceof Error && e.message === 'write_forbidden')

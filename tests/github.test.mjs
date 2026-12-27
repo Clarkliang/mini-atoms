@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { POST } from '../src/app/api/github/sync/route.ts'
 import { createGitHubSync } from '../src/lib/github-sync.ts'
 import { pagesDocument } from '../src/lib/pages-document.ts'
+import { galleryEntry, galleryDocument, readGallery } from '../src/lib/pages-gallery.ts'
 
 // 在独立进程里模拟浏览器、服务器及 GitHub，永远不向网络发请求。
 const repo = 'Clarkliang/mini-atoms-projects'
@@ -18,6 +19,10 @@ const head = '1'.repeat(40),
 const projectTree = '4'.repeat(40),
   nextRoot = '5'.repeat(40),
   commit = '6'.repeat(40)
+const pagesHead = '7'.repeat(40),
+  pagesTree = '8'.repeat(40),
+  nextPages = '9'.repeat(40),
+  pagesCommit = 'a'.repeat(40)
 const files = { html: '<button>你好</button>', css: '', js: 'let n = 1' }
 const snapshot = { projectId: 'cafe', id: 'id1', number: 1, summary: '不应同步', files }
 const dir = 'projects/cafe'
@@ -78,6 +83,12 @@ globalThis.fetch = async (path, init) => {
     init.headers.Authorization !== 'Bearer ' + token
   )
     throw new Error('意外的请求')
+  if (action.startsWith('GET /git/blobs/')) {
+    const content = Object.values(remote.siteFiles).find((text) => blob(text) === action.split('/').pop())
+    return content === undefined
+      ? Response.json({}, { status: 404 })
+      : Response.json({ encoding: 'base64', content: Buffer.from(content).toString('base64') })
+  }
   switch (action) {
     case 'GET ':
       return Response.json({
@@ -90,14 +101,25 @@ globalThis.fetch = async (path, init) => {
       return Response.json({ object: { sha: remote.head || head } }, { status: remote.refStatus })
     case 'GET /pages':
       return remote.pages ? Response.json(remote.pages) : Response.json({}, { status: 404 })
-    case 'GET /contents/cafe/index.html?ref=gh-pages':
+    case 'GET /git/ref/heads/gh-pages':
+      return Response.json({ object: { sha: pagesHead } })
+    case 'GET /git/commits/' + pagesHead:
+      return Response.json({ tree: { sha: pagesTree } })
+    case 'GET /git/trees/' + pagesTree + '?recursive=1':
       if (remote.newer) remote.head = old
-      return remote.page ? Response.json(remote.page) : Response.json({}, { status: 404 })
-    case 'PUT /contents/cafe/index.html': {
+      return Response.json({
+        truncated: !!remote.truncatedPages,
+        tree: Object.entries(remote.siteFiles).map(([path, text]) => ({
+          path,
+          type: 'blob',
+          mode: '100644',
+          sha: blob(text),
+        })),
+      })
+    case 'PATCH /git/refs/heads/gh-pages': {
       if (remote.rejectPage) return Response.json({}, { status: 409 })
-      const html = Buffer.from(body.content, 'base64').toString()
-      remote.page = { type: 'file', encoding: 'base64', content: body.content, sha: blob(html) }
-      return Response.json({ content: { sha: remote.page.sha } })
+      for (const entry of remote.siteChanges) remote.siteFiles[entry.path] = entry.content
+      return Response.json({ object: { sha: body.sha } })
     }
     case 'GET /branches?per_page=1':
       return Response.json(remote.branches)
@@ -110,8 +132,13 @@ globalThis.fetch = async (path, init) => {
     case 'GET /git/trees/' + root + '?recursive=1':
       return Response.json(remote.listing)
     case 'POST /git/trees':
+      if (body.base_tree === pagesTree) {
+        remote.siteChanges = body.tree
+        return Response.json({ sha: nextPages })
+      }
       return Response.json({ sha: body.base_tree === root ? nextRoot : projectTree })
     case 'POST /git/commits':
+      if (body.tree === nextPages) return Response.json({ sha: pagesCommit })
       return Response.json({ sha: commit })
     case 'PATCH /git/refs/heads/main':
       if (remote.interrupted) throw new Error('断网')
@@ -125,6 +152,7 @@ test.beforeEach(() => {
   record.clear()
   calls = []
   remote = {
+    siteFiles: {},
     private: false,
     status: 200,
     listing: { truncated: false, tree: [] },
@@ -341,23 +369,38 @@ function sourceAlreadyPushed() {
   calls = []
 }
 
-test('按 projectId 部署到 gh-pages，不改根站点、其他项目或导入文件，重复发布只读', async () => {
+test('发布项目和广场只更新一次分支，保留其他项目，重复发布只读', async () => {
   remote.pages = site
+  const other = pagesDocument('Trip_2', { ...files, html: '<h1>旅行规划</h1><p>安排行程</p>' })
+  const trip = galleryEntry('Trip_2', other, blob(other))
+  remote.siteFiles = {
+    'Trip_2/index.html': other,
+    'index.html': galleryDocument([trip]),
+    'robots.txt': 'User-agent: *',
+    '.nojekyll': '',
+  }
   const sync = createGitHubSync('cafe')
   assert.equal(sync.previewUrl, previewUrl)
   const res = await sync.push(snapshot, code)
   assert.equal(res.previewUrl, previewUrl)
   assert.equal(res.pagesError, undefined)
   assert.equal(createGitHubSync('cafe').hasPreview, true)
-  const puts = calls.filter((c) => c.action.startsWith('PUT '))
-  assert.equal(puts.length, 1)
-  const { action, body } = puts[0]
-  assert.equal(action, 'PUT /contents/cafe/index.html')
-  assert.equal(body.branch, 'gh-pages')
-  assert.equal(body.sha, undefined)
-  assert.deepEqual(body.author, actor)
-  assert.deepEqual(body.committer, actor)
-  assert.equal(Buffer.from(body.content, 'base64').toString(), pagesDocument('cafe', files))
+  const expectedPage = pagesDocument('cafe', files)
+  const expectedCards = [galleryEntry('cafe', expectedPage, blob(expectedPage)), trip]
+  assert.deepEqual(readGallery(remote.siteFiles['index.html']), expectedCards)
+  assert.equal(remote.siteFiles['Trip_2/index.html'], other)
+  assert.deepEqual(
+    remote.siteChanges.map((entry) => entry.path),
+    ['cafe/index.html', 'index.html'],
+  )
+  assert.equal(remote.siteFiles['cafe/index.html'], expectedPage)
+  assert.equal(calls.filter((c) => c.action === 'PATCH /git/refs/heads/gh-pages').length, 1)
+  assert.deepEqual(calls.at(-1).body, { sha: pagesCommit, force: false })
+  assert.deepEqual(calls.at(-2).body.parents, [pagesHead])
+  assert.deepEqual(calls.at(-2).body.author, actor)
+  assert.deepEqual(calls.at(-2).body.committer, actor)
+  assert.equal(calls.at(-3).body.base_tree, pagesTree)
+  assert.ok(!calls.some((c) => c.action === 'GET /git/blobs/' + trip.sha))
   sourceAlreadyPushed()
   const retry = await sync.push(snapshot, code)
   assert.equal(retry.changed, false)
@@ -365,51 +408,91 @@ test('按 projectId 部署到 gh-pages，不改根站点、其他项目或导入
   assert.ok(calls.every((c) => c.action.startsWith('GET ')))
 })
 
-test('网页写入失败后只补部署，不重复提交源码，更新时校验网页 SHA', async () => {
+test('同一项目更新标题不重复列出，目录遗漏可单独修复，失效条目自动移除', async () => {
   remote.pages = site
-  const oldPage = pagesDocument('cafe', { ...files, html: '旧版' })
-  remote.page = {
-    type: 'file',
-    encoding: 'base64',
-    content: Buffer.from(oldPage).toString('base64'),
-    sha: blob(oldPage),
+  const before = pagesDocument('cafe', { ...files, html: '<h1>旧标题</h1>' })
+  const book = pagesDocument('book', { ...files, html: '<h1>纸间</h1><p>阅读</p>' })
+  remote.siteFiles = {
+    'index.html': galleryDocument([
+      galleryEntry('cafe', before, blob(before)),
+      { id: 'removed', title: '已删除', description: '' },
+    ]),
+    'book/index.html': book,
+    'cafe/index.html': before,
+    'unmanaged/index.html': '<p>custom</p>',
   }
+  const updated = { ...files, html: '<h1>咖啡 <span>日记</span></h1><p>记录每日咖啡 &amp; 茶</p>' }
+  const body = { ...pagesInput, files: updated }
+  const result = await (await post(body)).json()
+  assert.equal(result.previewUrl, previewUrl)
+  const cards = readGallery(remote.siteFiles['index.html'])
+  assert.deepEqual(
+    cards.map((card) => card.title),
+    ['咖啡 日记', '纸间'],
+  )
+  assert.equal(cards[0].description, '记录每日咖啡 & 茶')
+  assert.equal(remote.siteFiles['unmanaged/index.html'], '<p>custom</p>')
+  sourceAlreadyPushed()
+  remote.siteFiles['index.html'] = galleryDocument([])
+  const repaired = await (await post(body)).json()
+  assert.equal(repaired.changed, false)
+  assert.deepEqual(
+    remote.siteChanges.map((entry) => entry.path),
+    ['index.html'],
+  )
+  assert.deepEqual(readGallery(remote.siteFiles['index.html']), cards)
+})
+
+test('网页写入冲突后重试能合并新卡片，源码不会重复提交', async () => {
+  remote.pages = site
   remote.rejectPage = true
   const sync = createGitHubSync('cafe')
   const result = await sync.push(snapshot, code)
   assert.equal(result.previewUrl, null)
   assert.ok(result.pagesError)
   assert.equal(sync.lastSnapshotId, snapshot.id)
+  assert.deepEqual(remote.siteFiles, {})
   sourceAlreadyPushed()
   remote.rejectPage = false
+  remote.siteFiles['travel/index.html'] = pagesDocument('travel', { ...files, html: '<h1>行程</h1>' })
   const retry = await sync.push(snapshot, code)
   assert.equal(retry.previewUrl, previewUrl)
   assert.equal(retry.changed, false)
   assert.deepEqual(
     calls.filter((c) => !c.action.startsWith('GET ')).map((c) => c.action),
-    ['PUT /contents/cafe/index.html'],
+    ['POST /git/trees', 'POST /git/commits', 'PATCH /git/refs/heads/gh-pages'],
   )
-  assert.equal(calls.at(-1).body.sha, blob(oldPage))
+  assert.deepEqual(
+    readGallery(remote.siteFiles['index.html']).map((entry) => entry.id),
+    ['cafe', 'travel'],
+  )
 })
 
-test('未确认 Pages、源分支变动、站点设置不符或网页非本项目时不写网页', async () => {
+test('未确认 Pages、分支变动、配置不符、目录不完整或非受管页面不写入', async () => {
   remote.pages = site
   assert.equal((await (await post()).json()).previewUrl, null)
   assert.equal(calls.at(-1).action, 'PATCH /git/refs/heads/main')
   sourceAlreadyPushed()
   for (const problem of [
     { pages: { ...site, source: { branch: 'main', path: '/docs' } } },
-    {
-      page: { type: 'file', encoding: 'base64', content: Buffer.from('other').toString('base64'), sha: old },
-    },
+    { siteFiles: { 'index.html': '<h1>外部首页</h1>' } },
+    { siteFiles: { 'index.html': galleryDocument([]).replace('id="catalog">[]', 'id="catalog">bad') } },
+    { siteFiles: { 'cafe/index.html': 'other' } },
+    { truncatedPages: true },
     { newer: true },
   ]) {
-    Object.assign(remote, { pages: site, page: undefined, newer: false }, problem)
+    Object.assign(remote, { pages: site, siteFiles: {}, truncatedPages: false, newer: false }, problem)
     const receipt = await (await post(pagesInput)).json()
     assert.equal(receipt.previewUrl, null)
     assert.ok(receipt.pagesError)
     assert.ok(calls.every((c) => c.action.startsWith('GET ')))
   }
+})
+
+test('拒绝无效的链接路径和重复的项目 ID', () => {
+  const good = { id: 'a', title: '标题', description: '' }
+  assert.throws(() => galleryDocument([{ ...good, id: '../' }]))
+  assert.throws(() => galleryDocument([good, good]))
 })
 
 test('有同步记录时在原目录上更新，拒绝非白名单文件进入版本库', async () => {

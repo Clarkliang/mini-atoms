@@ -539,6 +539,17 @@ dialog::backdrop {
   min-height: 40px;
   padding: 8px 18px;
 }
+.publishedHead, .publishedHead a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.publishedHead a {
+  gap: 3px;
+  font-size: 13px;
+  color: #395e57;
+  text-underline-offset: 3px;
+}
 .publishedApp code {
   display: block;
   margin: 8px 0;

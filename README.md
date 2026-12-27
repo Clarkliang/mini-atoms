@@ -1,6 +1,6 @@
 # Mini Atoms
 
-**[在线体验《纸间》 ↗](https://clarkliang.github.io/mini-atoms-projects/1c352053-bfdd-4d20-8c0d-cb6463399216/)** · **[旅行规划 ↗](https://clarkliang.github.io/mini-atoms-projects/d33599d8-5a2f-4cf3-95ed-586ca390a4b3/)**　手机和电脑均可直接打开，无需登录或配置密钥。
+**[浏览应用广场 ↗](https://clarkliang.github.io/mini-atoms-projects/)** · [在线体验《纸间》](https://clarkliang.github.io/mini-atoms-projects/1c352053-bfdd-4d20-8c0d-cb6463399216/) · [旅行规划](https://clarkliang.github.io/mini-atoms-projects/d33599d8-5a2f-4cf3-95ed-586ca390a4b3/)　手机和电脑均可直接打开，无需登录或配置密钥。
 
 在《纸间》连点三次「读了 5 页」，再把目标从 30 页切到 20 页。已读页数保持在 15 页，进度会从 **50%** 变为 **75%**。在旅行规划里，试试添加一段行程，查看每日预算和安排。
 
@@ -45,7 +45,7 @@ AI 工程师 Alex 通过 `write_files` 写入 HTML、CSS 和 JavaScript。沙箱
 ## 3. 部署到 GitHub Pages
 
 1. **同步源码。** 在工作台选中 v2，点「发布」并确认目标仓库。[这次提交](https://github.com/Clarkliang/mini-atoms-projects/commit/71deba2886c2bee6dec98e4c9c8a44def47bac16)保存了三个网页文件和供工作台重新导入的 `source.json`。
-2. **发布网页。** 工作台将选定版本打包成单个静态网页，写入 [`gh-pages` 分支](https://github.com/Clarkliang/mini-atoms-projects/tree/gh-pages) 的 `<projectId>/index.html`。GitHub Pages 完成构建后即可访问。再次发布同一项目会更新原网址，其他项目保持不变。
+2. **发布网页。** 工作台将选定版本打包成静态网页，在 [`gh-pages` 分支](https://github.com/Clarkliang/mini-atoms-projects/tree/gh-pages) 的同一次提交中更新 `<projectId>/index.html` 和根目录的应用列表。GitHub Pages 构建完成后，新应用就会出现在广场上。再次发布同一项目会更新原卡片，网址保持不变。
 3. **打开或分享。** 发布后点击「打开应用」或「复制地址」。在原浏览器中重新打开「发布」也能找到上次的地址，无需重新输入发布口令。网页在浏览器中独立运行，不调用模型。
 
 公开地址直接使用项目 ID，例如 [《纸间》](https://clarkliang.github.io/mini-atoms-projects/1c352053-bfdd-4d20-8c0d-cb6463399216/) 和 [旅行规划](https://clarkliang.github.io/mini-atoms-projects/d33599d8-5a2f-4cf3-95ed-586ca390a4b3/)。
@@ -54,7 +54,9 @@ AI 工程师 Alex 通过 `write_files` 写入 HTML、CSS 和 JavaScript。沙箱
 https://clarkliang.github.io/mini-atoms-projects/<projectId>/
 ```
 
-[原有根地址](https://clarkliang.github.io/mini-atoms-projects/)保留《纸间》的演示快照。要分享某个项目的最新发布版，请用带项目 ID 的地址。
+在[应用广场](https://clarkliang.github.io/mini-atoms-projects/)按名称、简介或项目 ID 搜索，点击卡片即可打开对应的应用。列表只读取公开网页里的标题和简介，浏览时不会运行卡片对应的应用代码。
+
+[![应用广场中的《纸间》和旅行规划卡片](docs/gallery.webp)](https://clarkliang.github.io/mini-atoms-projects/)
 
 <details>
 <summary>离线试用或在本机启动静态服务</summary>
@@ -163,7 +165,8 @@ npm run dev -- --port 3210
 | [工作台](src/lib/workspace.ts) | 新旧预览分离，取消和失败均不覆盖当前版本。选中旧版本继续编辑会生成分支，原有版本保留 |
 | [项目存储](src/lib/project-store.ts) | IndexedDB 中分别存项目和完整版本，使用 revision 检测跨窗口写入冲突。刷新恢复最新成功保存的版本 |
 | [版本对比](src/lib/line-diff.ts) | 与所选版本的父版本逐行比较，保留新旧行号。评分矩阵超过约 1 MiB 时将中间差异整段显示为替换 |
-| [发布接口](src/app/api/github/sync/route.ts) | 核对口令、公开仓库和源码目录，确认源码后按文件 SHA 更新对应的 Pages 入口，禁止强推 |
+| [发布接口](src/app/api/github/sync/route.ts) | 核对口令、公开仓库和源码目录，确认源码后将应用和列表一起提交到 Pages 分支。并发写入时不强推 |
+| [应用广场](src/lib/pages-gallery.ts) | 按项目 ID 去重，复用内容未变的卡片，从已发布的网页补齐缺失条目，移除失效链接。访客无需调用 GitHub API |
 | [在线应用](src/lib/pages-document.ts) | 将 HTML、CSS 和 JS 打包到同一个静态文件。每个应用在沙箱 iframe 中运行，允许脚本及本地表单事件，不授予同源权限 |
 
 源码和摘要保存在当前浏览器。原始聊天文本只在本次页面中保留，刷新后只剩版本记录。切换预览设备和查看代码不会重载 iframe，切换版本或刷新会重置运行中的数据。工作台编辑链接依赖当前浏览器的 IndexedDB，发布后的 Pages 链接可以直接分享。
@@ -176,7 +179,7 @@ npm run dev -- --port 3210
 - GitHub 发布完全手动。确认后将选定版本的 `index.html`、`styles.css`、`app.js`、`source.json` 写入 `projects/<projectId>/`。前面三个文件可供代码审阅，最后一个可重新导入工作台。
 - 目标仓库需公开，默认分支为 `main`。若仓库无分支，首次确认发布会先尝试新建 README，再提交项目文件。远端目录有冲突时停止，不做双向合并。
 - 首次配置自己的站点时，创建 `gh-pages` 分支并在根目录放置空的 `.nojekyll` 文件。在 **Settings → Pages** 选择 **Deploy from a branch → gh-pages → /(root)**，保留默认域名。工作台不会修改仓库设置。
-- 每次从工作台确认发布时，服务先同步源码，再更新对应的网页。若仅源码成功，核对 Pages 配置及权限后重新发布同一版即可补齐网页。内容一致时不会重复提交。直接推送 `main` 分支只更新源码。
+- 每次从工作台确认发布时，服务先同步源码，再更新对应的网页和应用广场。若仅源码成功，核对 Pages 配置及权限后重新发布同一版即可补齐网页。内容一致时不会重复提交。直接推送 `main` 分支只更新源码。若根目录已有其他站点，请先备份并迁移，工作台会拒绝覆盖非 Mini Atoms 首页。
 - 提交使用令牌所属账号的公开用户名与 GitHub noreply 邮箱。工作台在本地保存已发布版本和对应的 Git 目录标识，刷新后仍能识别该版本。每次发布都需重新输入管理口令。
 - **发布的源码与历史可被任何人查看。** 先审阅生成内容，确认不存在隐私资料、密钥和内部信息。凭据检测只能拦截部分常见格式。避免自动执行该仓库的生成代码。下载后在沙箱外运行不具有工作台的隔离措施。
 
