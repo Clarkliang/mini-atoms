@@ -1,95 +1,82 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 566" width="1120" height="566" role="img" aria-labelledby="title desc" lang="zh-CN">
-  <title id="title">Mini Atoms 的生成、验证与发布路径</title>
-  <desc id="desc">GitHub Pages 工作台通过 Render API 请求模型生成文件。浏览器合并文件，在独立 iframe 中验证，成功后保存版本并切换预览。用户确认后经发布接口将源码、应用和应用列表提交到 GitHub。</desc>
-  <defs>
-    <style>
-      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; fill: #192c30 }
-      .label { font-size: 17px; font-weight: 600 }
-      .title { font-size: 23px; font-weight: 650 }
-      .detail { font-size: 17px; fill: #455c62 }
-      .endpoint { font-family: "SFMono-Regular", Consolas, monospace; font-weight: 600; font-size: 20px }
-      .num { font-size: 19px; fill: #fff; font-weight: 700; text-anchor: middle }
-      .step { font-size: 22px; font-weight: 700; text-anchor: middle }
-      .green { fill:#196e60 }
-      .blue { fill:#345eaa }
-      .amber { fill:#965322 }
-      .panel { fill: #fff; stroke: #d5dfe1; stroke-width: 1.4 }
-      .arrow { fill:none; stroke: #647980; stroke-width: 2.2; marker-end: url(#end); stroke-linecap: round }
-    </style>
-    <marker id="end" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto">
-      <path d="M0 0L6 3.5 0 7Z" fill="#647980"/>
-    </marker>
-  </defs>
-  <rect width="1120" height="566" rx="21" fill="#f4f7f7"/>
-  <path d="M66 86V471" stroke="#d3ddde" stroke-dasharray="5 6" stroke-width="2"/>
-  <g transform="translate(0 20)">
-    <circle cx="66" cy="55" r="23" fill="#345eaa"/>
-    <text x="66" y="62" class="num">01</text>
-    <rect x="22" y="83" width="88" height="49" fill="#f4f7f7"/>
-    <text x="66" y="113" class="step blue">生成</text>
-    <rect x="132" width="280" height="152" rx="15" class="panel"/>
-    <text x="154" y="34" class="label blue">GitHub Pages · React</text>
-    <text x="154" y="73" class="title">对话工作台</text>
-    <text x="154" y="106" class="detail">本轮需求、所选版本源码</text>
-    <text x="154" y="131" class="detail">修复时附上错误诊断</text>
-    <path d="M422 62h35" class="arrow"/><path d="M457 90h-35" class="arrow"/>
-    <rect x="469" width="295" height="152" rx="15" class="panel"/>
-    <text x="491" y="34" class="label blue">Render · 生成接口</text>
-    <text x="491" y="73" class="endpoint">POST /api/agent</text>
-    <text x="491" y="106" class="detail">验证生成访问码、限制请求</text>
-    <text x="491" y="131" class="detail">检查文件名、数量和长度</text>
-    <path d="M774 62h35" class="arrow"/><path d="M809 90h-35" class="arrow"/>
-    <rect x="821" width="279" height="152" rx="15" class="panel"/>
-    <text x="843" y="34" class="label blue">OpenAI · 模型服务</text>
-    <text x="843" y="73" class="endpoint">write_files</text>
-    <text x="843" y="106" class="detail">返回变更摘要和文件内容</text>
-    <text x="843" y="131" class="detail">无本地写入或发布权限</text>
-  </g>
-  <g transform="translate(0 198)">
-    <circle cx="66" cy="64" r="23" fill="#196e60"/>
-    <text x="66" y="71" class="num">02</text>
-    <rect x="22" y="92" width="88" height="49" fill="#f4f7f7"/>
-    <text x="66" y="122" class="step green">验证</text>
-    <rect x="132" width="968" height="170" rx="15" fill="#e4f3ed" stroke="#bddfd1" stroke-width="1.4"/>
-    <text x="154" y="36" class="label green">浏览器 · 工作台调度</text>
-    <text x="1078" y="36" text-anchor="end" class="detail">预置示例、模型回放和源码导入从这里开始</text>
-    <rect x="153" y="55" rx="11" width="191" height="92" fill="white"/>
-    <text x="248" y="91" text-anchor="middle" class="title">合并文件</text>
-    <text x="248" y="124" text-anchor="middle" class="detail">在副本上修改</text>
-    <path d="M356 101h25" class="arrow"/>
-    <rect x="393" y="55" rx="11" width="191" height="92" fill="white"/>
-    <text x="488" y="91" text-anchor="middle" class="title">检查启动</text>
-    <text x="488" y="124" text-anchor="middle" class="detail">独立 iframe</text>
-    <path d="M596 101h25" class="arrow"/>
-    <rect x="633" y="55" rx="11" width="191" height="92" fill="white"/>
-    <text x="728" y="91" text-anchor="middle" class="title">保存版本</text>
-    <text x="728" y="124" text-anchor="middle" class="detail">IndexedDB 事务</text>
-    <path d="M836 101h25" class="arrow"/>
-    <rect x="873" y="55" rx="11" width="205" height="92" fill="white"/>
-    <text x="975" y="91" text-anchor="middle" class="title">切换预览</text>
-    <text x="975" y="124" text-anchor="middle" class="detail">成功后释放旧页面</text>
-  </g>
-  <g transform="translate(0 394)">
-    <circle cx="66" cy="55" r="23" fill="#965322"/>
-    <text x="66" y="62" class="num">03</text>
-    <rect x="22" y="83" width="88" height="49" fill="#f4f7f7"/>
-    <text x="66" y="113" class="step amber">发布</text>
-    <rect x="132" width="280" height="152" rx="15" class="panel"/>
-    <text x="154" y="34" class="label amber">浏览器 · 人工确认</text>
-    <text x="154" y="73" class="title">选择已保存的版本</text>
-    <text x="154" y="106" class="detail">审阅源码、确认公开仓库</text>
-    <text x="154" y="131" class="detail">输入独立的发布管理口令</text>
-    <path d="M422 76h35" class="arrow"/>
-    <rect x="469" width="295" height="152" rx="15" class="panel"/>
-    <text x="491" y="34" class="label amber">Render · 发布接口</text>
-    <text x="491" y="73" class="endpoint">POST /api/github/sync</text>
-    <text x="491" y="106" class="detail">核对口令、目标仓库与版本</text>
-    <text x="491" y="131" class="detail">先同步源码，再更新站点</text>
-    <path d="M774 76h35" class="arrow"/>
-    <rect x="821" width="279" height="152" rx="15" class="panel"/>
-    <text x="843" y="34" class="label amber">GitHub · 公开仓库</text>
-    <text x="843" y="73" class="title">源码与在线应用</text>
-    <text x="843" y="106" class="detail">main · 可导入的项目源码</text>
-    <text x="843" y="131" class="detail">gh-pages · 应用与广场</text>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="664" viewBox="0 0 1200 664" role="img" aria-labelledby="t d" lang="zh-CN">
+<title id="t">Mini Atoms 系统架构</title>
+<desc id="d">工作台由 GitHub Pages 托管。在浏览器内，示例、回放和导入共用预览与版本管理。实时生成经 Render 的 Node.js API 请求 OpenAI。用户确认发布后，后端分别写入独立仓库的 main 和 gh-pages 分支。访客通过 GitHub Pages 直接访问成品。</desc>
+<defs>
+ <style>
+ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;fill:#172f35}
+ .h{font-weight:680;font-size:25px}.k{font-weight:630;font-size:21px}.s{font-size:18px;fill:#415560}.m{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-weight:600;font-size:18px}
+ .green{fill:#006c5b}.blue{fill:#2754a2}.brown{fill:#91501a}.box{fill:white;stroke:#d1dfdf;stroke-width:1.4}
+ .a{stroke:#3564b1;stroke-width:2.6;fill:none;marker-end:url(#ab)}.p{stroke:#a85a20;stroke-width:2.6;fill:none;marker-end:url(#ap)}
+ .icon{fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+ </style>
+ <marker id="ab" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L7 4L1 7Z" fill="#3564b1"/></marker>
+ <marker id="ap" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L7 4L1 7Z" fill="#a85a20"/></marker>
+</defs>
+<rect width="1200" height="664" rx="23" fill="#f4f7f8"/>
+<rect x="20" y="20" width="364" height="502" rx="17" fill="#e4f2ed" stroke="#bad9ce"/>
+<rect x="439" y="20" width="335" height="502" rx="17" fill="#e8effa" stroke="#c6d6ef"/>
+<rect x="829" y="20" width="351" height="252" rx="17" class="box"/>
+<rect x="829" y="292" width="351" height="230" rx="17" class="box"/>
+<g class="icon" stroke="#006c5b" transform="translate(45 46)">
+ <rect width="28" height="21" rx="3"/><path d="M0 6H28M6 3h1m4 0h1M9 15l-3-3 3-3m10 0 3 3-3 3"/>
+</g>
+<text x="85" y="66" class="h green">浏览器工作台</text>
+<text x="44" y="97" class="s">GitHub Pages 托管 Next.js 静态页面</text>
+<rect x="37" y="117" width="330" height="125" rx="12" class="box"/>
+<text x="53" y="149" class="k">对话与任务调度</text>
+<text x="53" y="181" class="s">实时生成时发送需求与版本源码</text>
+<text x="53" y="211" class="s">示例、回放、导入由浏览器处理</text>
+<path d="M202 242v17" stroke="#539c8f" stroke-width="2.2"/><path d="m196 253 6 6 6-6" fill="none" stroke="#539c8f" stroke-width="2.2"/>
+<rect x="37" y="262" width="330" height="126" rx="12" class="box"/>
+<text x="53" y="295" class="k">预览与版本管理</text>
+<text x="53" y="327" class="s">合并变更，在沙箱 iframe 试运行</text>
+<text x="53" y="357" class="s">IndexedDB 保存快照后切换预览</text>
+<path d="M202 388v17" stroke="#539c8f" stroke-width="2.2"/><path d="m196 399 6 6 6-6" fill="none" stroke="#539c8f" stroke-width="2.2"/>
+<rect x="37" y="408" width="330" height="96" rx="12" fill="#fff8ed" stroke="#e4c9a9"/>
+<text x="53" y="443" class="k brown">用户确认公开发布</text>
+<text x="53" y="475" class="s">选择已保存版本，核对目标仓库</text>
+<g class="icon" stroke="#2754a2" transform="translate(461 44)">
+ <rect width="28" height="10" rx="2.5"/><rect y="15" width="28" height="10" rx="2.5"/><path d="M5 5h1m-1 15h1m6-15h10M12 20h10"/>
+</g>
+<text x="501" y="66" class="h blue">Render · Node.js API</text>
+<text x="461" y="97" class="s">服务端保管密钥，分开校验口令</text>
+<rect x="455" y="117" width="303" height="125" rx="12" class="box"/>
+<text x="471" y="150" class="m blue">POST /api/agent</text>
+<text x="471" y="181" class="s">验证访问码、限流、组装请求</text>
+<text x="471" y="211" class="s">校验模型返回的文件列表</text>
+<rect x="455" y="262" width="303" height="126" rx="12" class="box"/>
+<text x="471" y="295" class="m blue">GET /api/capabilities</text>
+<text x="471" y="327" class="s">工作台启动时查询可用能力</text>
+<text x="471" y="357" class="s">返回生成开关与公开仓库名</text>
+<rect x="455" y="408" width="303" height="96" rx="12" fill="#fff8ed" stroke="#e4c9a9"/>
+<text x="471" y="443" class="m brown">POST /api/github/sync</text>
+<text x="471" y="475" class="s">校验管理口令、仓库与版本</text>
+<path class="a" d="M371 164H450"/><path class="a" d="M450 195H371"/>
+<path class="a" style="stroke-width:2.1;stroke-dasharray:6 5" d="M369 223H400Q411 223 411 234V314Q411 325 422 325H450"/>
+<path class="a" d="M762 164H823"/><path class="a" d="M823 195H762"/>
+<path class="p" d="M371 456H450"/><path class="p" d="M762 456H823"/>
+<text x="852" y="66" class="h blue">OpenAI</text>
+<text x="852" y="97" class="s">Chat Completions</text>
+<path d="M851 117H1156" stroke="#d7e1ed"/>
+<text x="852" y="153" class="k">结构化工具调用</text>
+<text x="852" y="184" class="m blue">write_files</text>
+<text x="852" y="215" class="s">返回摘要及变更文件的完整内容</text>
+<text x="852" y="245" class="s">模型没有仓库写入权限</text>
+<text x="852" y="334" class="h brown">GitHub · 成品仓库</text>
+<text x="852" y="365" class="s">mini-atoms-projects</text>
+<path d="M851 387H1156" stroke="#e2dbd2"/>
+<text x="852" y="422" class="m brown">main</text>
+<text x="964" y="422" class="s">项目源码与导入文件</text>
+<text x="852" y="477" class="m brown">gh-pages</text>
+<text x="964" y="477" class="s">应用页面与广场首页</text>
+<path class="p" d="M1004 523V556"/>
+<rect x="20" y="561" width="1160" height="83" rx="15" fill="#163b40"/>
+<g transform="translate(45 588)" class="icon" stroke="#b6e9d4">
+ <circle cx="14" cy="14" r="14"/><ellipse cx="14" cy="14" rx="6" ry="14"/><path d="M0 14h28"/>
+</g>
+<text x="87" y="611" class="k" style="fill:white">访客直接访问</text>
+<text x="263" y="611" class="s" style="fill:#e1f1ef">无需工作台、Render 或模型服务</text>
+<path d="M554 602H630m-66-7-10 7 10 7" class="icon" stroke="#a4d9c7"/>
+<text x="661" y="611" class="k" style="fill:white">GitHub Pages</text>
+<text x="821" y="611" class="s" style="fill:#e1f1ef">应用广场与 /&lt;projectId&gt;/ 独立页面</text>
 </svg>

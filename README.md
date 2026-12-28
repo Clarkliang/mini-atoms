@@ -153,99 +153,94 @@ npm run dev -- --port 3210
 
 ### 整体架构
 
-Mini Atoms 面向**可在浏览器独立运行的单页应用**。生成目标限定为 HTML 片段、CSS 和 JavaScript 三个虚拟文件，省去每次生成后安装依赖、编译和启动项目服务的等待。相应地，生成的应用不能安装 npm 依赖或运行自定义后端。
+Mini Atoms 由**浏览器工作台、Render API 和静态应用站点**组成。工作台负责预览和版本管理，后端负责调用模型和写入 GitHub。应用发布后，访客直接从 GitHub Pages 加载网页。即使生成服务休眠，已发布的应用也能正常使用。
 
-![系统架构图。工作台托管于 GitHub Pages，实时生成经 Render 访问模型，浏览器完成合并、沙箱检查和事务保存，用户确认后才由发布接口写入 GitHub](docs/platform/architecture.svg)
+![Mini Atoms 系统架构。浏览器在本地合并文件、试运行并保存版本。实时生成经 Render 调用 OpenAI，确认发布后由后端写入 GitHub，访客通过 Pages 访问应用。](docs/platform/architecture.svg)
 
-- **浏览器负责项目状态。** [Studio](src/components/Studio.tsx) 管理对话、选中的版本和任务状态。[Runner](src/lib/runner.ts) 把示例、回放、导入和实时生成都转换成同一种文件变更，因此四个入口共用预览、保存和版本对比逻辑。
-- **Render 运行独立的 Node.js API。** [HTTP 入口](src/server/api.ts)与本地 Next.js 共用业务逻辑。 [生成接口](src/app/api/agent/route.ts)和[发布接口](src/app/api/github/sync/route.ts)分别验证口令。OpenAI 密钥和 GitHub 令牌只在服务端使用。模型不能直接操作终端、磁盘或 GitHub。
-- **GitHub 负责公开交付。** [源码分支](https://github.com/Clarkliang/mini-atoms-projects/tree/main/projects)保留可审阅、可导入的文件，[站点分支](https://github.com/Clarkliang/mini-atoms-projects/tree/gh-pages)托管独立应用和广场。访客访问静态页面时不需要模型或工作台服务。
+- **在本地试用。** 预置示例、模型结果回放和源码导入都由浏览器处理。这三个入口与实时生成共用同一套预览和版本管理逻辑，试用时无需消耗模型额度。
+- **按需调用模型。** 用户提交新需求或请求修复时，工作台发送本轮需求、相关源码及必要的错误信息。模型只返回文件变更，不能操作终端、写入磁盘或直接发布。
+- **主动公开版本。** 保存只更新当前浏览器里的项目。用户选定版本并确认发布后，后端才会把源码和网页写入[成品仓库](https://github.com/Clarkliang/mini-atoms-projects)。原始对话和未发布的版本不会随之上传到 GitHub。
 
-**线上请求路径。** GitHub Pages 提供工作台的 HTML、脚本和样式。若构建时已指定服务地址，工作台在后台请求 `GET /api/capabilities`，只读取生成开关和可公开的目标仓库名。服务唤醒期间仍能试用示例，连接失败时可点「重新连接」。[前端请求模块](src/lib/api-client.ts)把两种口令分别发往固定的 API 地址，禁止重定向且不携带 Cookie。
+### 技术选型与取舍
 
-**同源边界。** Render 只允许来自 `https://clarkliang.github.io` 的浏览器跨域请求，仍对每次生成和发布独立鉴权。工作台与广场使用不同路径，但共享浏览器来源和存储权限。只在该域名托管可信站点，公开应用始终运行在不授予同源权限的沙箱中。由本地切换到线上时，原项目留在本地站点，可通过导出和导入迁移单个版本。
+工作台本身使用 React，生成目标则限定为 **HTML、CSS 和 JavaScript 三个文件**。这样每次修改后都能直接预览，成品也可以独立托管。代价是当前生成的应用无法安装 npm 依赖或运行自定义后端。
 
-### 智能体如何修改已有应用
-
-每次修改时，工作台把本轮需求、选定版本的完整源码和可选诊断交给 `POST /api/agent`。模型只需这些上下文就能从任一历史版本继续修改，无需重放整段聊天。服务端要求模型调用一次 `write_files`，校验返回的结构化变更后交给浏览器。
-
-| 阶段 | 协议和约束 | 设计考虑 |
+| 选型 | 解决的问题 | 取舍 |
 | --- | --- | --- |
-| 首次生成 | 必须提交 `html`、`css`、`js` 三个文件及摘要 | 保证首版有完整的运行输入 |
-| 后续修改 | 只提交有变化的文件，每个文件提供完整新内容。若只返回 `css`，原 HTML 和 JS 原样保留 | 省去无关文件的重复输出，也避免按行应用补丁时定位失败 |
-| 合并校验 | 服务端和工作台都检查文件名、重复项和长度。单个文件最多 40,000 个字符 | 拒绝非法路径、重复写入和缺少页面主体的结果 |
+| Next.js、React、TypeScript | 用同一套工作台支持本地开发和线上静态部署 | 静态导出不包含 API，线上需单独部署后端 |
+| Node.js 与 OpenAI 工具调用 | 服务端保管密钥，按约定结构接收文件变更 | 每轮修改都要发送所选版本的完整源码，项目越大，输入成本越高 |
+| 沙箱 iframe 与内容安全策略（CSP） | 在浏览器里运行生成代码，限制它访问宿主页面和外部资源 | 启动检查只能发现部分错误，无法提供进程级资源隔离 |
+| IndexedDB 完整快照 | 快速回看、对比和从旧版继续修改，无需搭建数据库服务 | 快照占用本地空间，换设备需导出和导入 |
+| GitHub 双分支与 Pages | 保留可审阅源码，给每个项目提供固定的公开地址 | 源码和网页分两步提交，需要处理部分成功与重试 |
 
-[工作台调度器](src/lib/workspace.ts)始终在所选版本的副本上合并。它把新内容放入隐藏的候选 iframe，旧预览继续可用。**候选页面通过启动检查，且本地保存事务提交成功后，界面才切换到新版本。**
+### 关键模块与处理流程
 
-### 预览隔离与失败恢复
+#### 1. 从需求到文件变更
 
-[预览器](src/lib/preview.ts)用 `srcdoc` 构造页面，iframe 只授予 `allow-scripts`。内容安全策略限制资源加载。接收启动消息时，工作台同时检查消息是否来自当前 iframe、`origin` 是否为 `"null"`，以及随机 ID 是否匹配。页面在 DOM 就绪约 400 毫秒后检查基础内容，工作台最多等待 3 秒。
+[Studio](src/components/Studio.tsx) 管理对话和选中的版本。[Runner](src/lib/runner.ts) 将四种输入统一为文件变更。只有实时模式需要调用 [`POST /api/agent`](src/app/api/agent/route.ts)。
 
-| 情况 | 工作台行为 |
+![实时生成时序。工作台提交需求、源码与可选诊断。Render 鉴权并调用模型，校验一次 write_files 工具调用后将文件变更返回工作台。](docs/platform/agent-sequence.svg)
+
+1. **组装上下文。** 工作台发送本轮需求 `goal`、所选版本的完整源码 `files` 和可选诊断 `diagnostic`。首次生成没有旧版源码。后续修改以选定版本为准，无需重放整段聊天。
+2. **约束模型输出。** 后端验证生成访问码，加入系统指令，再通过 OpenAI Chat Completions 调用模型。每次请求只接受一次 `write_files` 工具调用，参数包括变更摘要和文件列表。首版必须包含三个文件，后续只返回有改动文件的完整内容。
+3. **校验并合并。** 服务端和工作台检查文件名、重复项和长度，单个文件最多 40,000 个字符。例如模型只返回 `css` 时，工作台沿用原 HTML 和 JavaScript，避免重写无关文件。
+
+#### 2. 先试运行，再切换预览
+
+[Workspace](src/lib/workspace.ts) 在所选版本的副本上合并变更，再交给[预览器](src/lib/preview.ts)在隐藏的 iframe 中试运行。**新页面启动检查通过，且本地保存事务成功后，工作台才替换旧预览。**
+
+![预览切换流程。隐藏的候选页发出 ready 后，工作台将快照写入 IndexedDB。事务提交成功后才显示新版，失败时保留旧预览。](docs/platform/preview-switch.svg)
+
+| 发生的情况 | 工作台如何处理 |
 | --- | --- |
-| 首次启动报错 | 实时模式且启用自动修复时，把失败草稿和诊断交给模型，最多再试一次 |
-| 启动超时、停止生成或修复失败 | 保留上次成功版本。取消通过 `AbortController` 中止请求，任务编号避免迟到响应覆盖界面 |
-| 启动后操作报错 | 提示用户。实时模式下可手动选择「带诊断修复」，不自动追加模型调用 |
-| 本地保存失败 | 释放候选页面，保留可导出的内存草稿。进入保存阶段后不允许取消提交 |
-
-启动检查只能发现部分加载和脚本错误，仍需人工验证业务行为。iframe 也无法提供独立的进程、CPU 或内存配额，因此只导入和发布可信代码。
-
-### 项目、版本与并发写入
-
-[IndexedDB 存储层](src/lib/project-store.ts)把项目和快照分开保存。项目记录 `headId` 和 `revision`，每个快照记录 `parentId`、版本号、完整源码、摘要和来源。原始对话只留在当前页面内存中。
-
-```text
-v1 ──┬── v2    第一次修改
-     └── v3    回看 v1 后再次修改，当前 head 指向 v3
-```
-
-- **历史与当前选择分离。** 单纯回看 v1 不改变 `headId`。从 v1 创建 v3 后，v2 仍可打开，v3 的[代码差异](src/lib/line-diff.ts)与 v1 比较。完整快照占用更多本地空间，换来独立恢复和直接比较。
-- **同一事务校验并写入。** 保存时核对预期 `revision` 和父版本归属，再新增快照、更新项目指针。如果另一个标签页已先保存，旧页面的写入会中止，避免静默覆盖。
-
-### 公开发布与一致性
-
-[发布客户端](src/lib/github-sync.ts)在用户确认后发送选定版本、项目 ID、目标仓库和上次同步的目录标识。发布服务分两步执行。
-
-1. **同步源码到 `main`。** 比较 `projects/<projectId>/` 的 Git 目录 SHA。文件一致时复用已有提交，远端目录与本地记录冲突时停止。正常提交包含 `index.html`、`styles.css`、`app.js` 和可重新导入的 `source.json`。
-2. **部署到 `gh-pages`。** [页面打包器](src/lib/pages-document.ts)把应用放入单文件沙箱，允许脚本和本地表单事件。[广场生成器](src/lib/pages-gallery.ts)从公开网页提取标题和简介，按项目 ID 去重。应用入口和广场首页在同一次提交中更新，分支只允许快进。
-
-**源码同步成功后才尝试部署。** 若网页部署失败，工作台仍保留源码回执。重新发布同一版本即可补齐网页，避免重复提交源码。直接推送 `main` 只更新源码。
-
-### 测试策略
-
-| 验证目标 | 可复现的测试 |
-| --- | --- |
-| 首次生成、增量修改、修复和取消 | [生成接口测试](tests/agent.test.mjs) · [工作台端到端测试](tests/generation.e2e.mjs) |
-| 沙箱隔离、旧版分支、跨窗口冲突、保存失败 | [浏览器测试](tests/workspace.browser.mjs) |
-| 重复发布、远端冲突、网页与列表一起提交 | [发布测试](tests/github.test.mjs) · [广场测试](tests/gallery.browser.mjs) · [独立网页测试](tests/pages.browser.mjs) |
-| Pages 子路径、后端冷启动、跨域预检和口令隔离 | [跨域端到端测试](tests/split.e2e.mjs) · [独立 API 测试](tests/api.test.mjs) |
-
-[持续集成](.github/workflows/ci.yml)使用真实浏览器和模拟的模型、GitHub 接口。测试无需密钥，不验证外部账号权限或可用额度。
+| 新页面启动报错 | 实时模式开启自动修复时，将失败草稿和诊断交回模型，最多修复一次 |
+| 3 秒内未收到启动信号、用户停止生成或修复失败 | 释放候选页面，保留原有版本。超时不会自动追加模型请求 |
+| 页面启动后操作报错 | 显示错误，用户可在实时模式手动选择「带诊断修复」 |
+| 本地保存失败 | 保留可导出的内存草稿，避免用户丢失本轮生成结果 |
 
 <details>
-<summary>运行类型检查、单元测试和端到端测试</summary>
+<summary>预览权限与取消机制</summary>
 
-在执行过 `npm ci` 的仓库根目录运行以下命令。已有浏览器时可设置 `CHROME_PATH`，跳过安装 Chromium。
+工作台通过 `srcdoc` 构造预览页，沙箱只授予 `allow-scripts`。公开页面额外允许表单事件。两者均不授予 `allow-same-origin`。接收预览消息时，工作台校验消息来源窗口、`origin` 和本次预览的随机标识。
 
-```bash
-npm run typecheck
-npm test
-npm run build
-npx playwright install chromium
-npm run test:browser
-npm run test:e2e
-npm run test:split
-```
+工作台与广场都位于 `clarkliang.github.io`，路径不同仍属于同一来源。沙箱能限制应用脚本的访问权限，但无法为每个应用分配独立的 CPU 或内存。请只导入和发布可信代码。
+
+用户停止生成时，`AbortController` 中断请求，服务端把取消信号传给模型服务。已产生的用量仍可能计费。进入保存阶段后不再接受取消，避免界面状态与已提交的快照不一致。
 
 </details>
 
+#### 3. 保存版本并处理并发修改
+
+[项目存储层](src/lib/project-store.ts)用 `headId` 标记最新保存的版本，用 `parentId` 记录每次修改的起点。**回看旧版不会改写历史。** 从 v1 重新生成 v3 时，v2 仍可打开，v3 的[代码对比](src/lib/line-diff.ts)也以 v1 为基准。
+
+![版本分支与并发保存。v2 和 v3 都从 v1 生成。标签页 A 保存 v3 后，标签页 B 仍持有旧修订号，写入被中止。](docs/platform/version-history.svg)
+
+保存时，工作台在同一笔 IndexedDB 事务中核对项目修订号 `revision` 和父版本归属，再写入快照并更新项目指针。如果另一个标签页已抢先保存，本次写入会中止，避免静默覆盖。
+
+#### 4. 发布选定版本
+
+用户确认后，[发布客户端](src/lib/github-sync.ts)将项目 ID、选定版本的源码、目标仓库和上次同步的目录标识交给 [`POST /api/github/sync`](src/app/api/github/sync/route.ts)。发布接口单独验证管理口令，生成访问码不能用于发布。
+
+![双分支发布与重试。先同步 main 的源码，再向 gh-pages 提交应用和广场页面，等待 GitHub Pages 部署。网页提交失败后，用户可以重发同一版本。](docs/platform/publish-branches.svg)
+
+1. **同步可编辑源码。** 在 `mini-atoms-projects` 的 [`main` 分支](https://github.com/Clarkliang/mini-atoms-projects/tree/main/projects)更新 `projects/<projectId>/`。文件包括 `index.html`、`styles.css`、`app.js` 和可重新导入的 `source.json`。内容相同则复用已有提交，目录版本冲突则停止写入。
+2. **发布可访问网页。** [页面打包器](src/lib/pages-document.ts)生成独立页面，[广场生成器](src/lib/pages-gallery.ts)按项目 ID 更新卡片。应用入口与广场首页在 [`gh-pages` 分支](https://github.com/Clarkliang/mini-atoms-projects/tree/gh-pages)的同一次提交中更新。同一项目再次发布，访问地址保持不变。
+
+两个分支的更新可能只完成第一步。此时工作台保留源码回执，用户可以重发同一版本，补齐网页发布。只推送 `main` 不会更新线上页面。
+
 ### 部署到 GitHub Pages 和 Render
 
-| 组件 | 发布方式 | 必要配置 |
+本地开发时，`npm run dev` 由 Next.js 同时提供工作台和 API。线上将前端静态导出，Render 的[独立 Node.js 进程](src/server/api.ts)复用本地的生成和发布处理器。生成的应用单独托管，无需逐个部署后端。
+
+| 交付内容 | 部署位置 | 如何更新 |
 | --- | --- | --- |
-| 工作台前端 | `mini-atoms` 仓库的 [GitHub Actions](.github/workflows/ci.yml) 执行 `npm run build:pages`，只发布 `out/` 到 `/mini-atoms/` | 仓库变量 `ATOMS_API_ORIGIN` 只放公开的 Render 地址。留空时只提供浏览器内的功能 |
-| 生成和发布 API | [Render Blueprint](render.yaml) 创建一个免费 Node Web Service，执行 `npm test` 后用 `npm run start:api` 监听 `0.0.0.0:$PORT` | `ATOMS_WEB_ORIGIN` 只填前端来源，不含仓库路径。真实凭据只放在服务端 |
-| 已发布的应用 | 独立仓库 `mini-atoms-projects` 的 `gh-pages` 分支 | 广场入口和 `/<projectId>/` 地址独立于工作台和 API |
+| [工作台](https://clarkliang.github.io/mini-atoms/) | `mini-atoms` 的 GitHub Pages | `main` 更新后，[GitHub Actions](.github/workflows/ci.yml) 先执行测试，再运行 `npm run build:pages`，只发布 `out/` |
+| 生成与发布 API | Render 上的 Node.js Web Service | [render.yaml](render.yaml) 配置 `npm test` 和 `npm run start:api`，默认关闭自动部署，后端变更需手动发布 |
+| [应用广场](https://clarkliang.github.io/mini-atoms-projects/)及成品 | `mini-atoms-projects` 的 GitHub Pages | 从 `gh-pages` 根目录发布。根路径展示广场，`/<projectId>/` 打开单个应用 |
+
+前端构建时通过 `ATOMS_API_ORIGIN` 指定公开的 API 地址。后端通过 `ATOMS_WEB_ORIGIN` 限定浏览器跨域来源，生成和发布分别鉴权。OpenAI 密钥与 GitHub 令牌只保存在服务端。
+
+工作台启动时通过 [`GET /api/capabilities`](src/server/capabilities.ts) 读取实时生成开关和公开仓库名。后端唤醒期间，用户可以先试用示例。当前每个 Node.js 进程同时处理一个模型请求，每分钟最多 6 次，单次请求最多等待 90 秒。
 
 <details>
 <summary>首次部署和上线检查</summary>
@@ -253,11 +248,11 @@ npm run test:split
 1. **前端。** 在 `mini-atoms` 的 Settings → Pages 选择 GitHub Actions。运行 [CI](https://github.com/Clarkliang/mini-atoms/actions/workflows/ci.yml) 或推送到 `main`。测试通过后发布静态页面，拉取请求只执行测试。先确认工作台能打开示例、切换版本和刷新恢复。
 2. **后端。** [在 Render 上创建 API](https://render.com/deploy?repo=https://github.com/Clarkliang/mini-atoms)，核对所用仓库、`main` 分支和 Free 实例。如果使用自己的仓库，请在 Render 选择 New → Blueprint 并连接自己的副本，同时将 `ATOMS_WEB_ORIGIN` 改为自己的 Pages 来源。启动后访问服务域名下的 `/api/capabilities`，未配置凭据时应返回 `{"live":false,"repo":""}`。
 3. **关联地址。** 在前端仓库 Settings → Secrets and variables → Actions → Variables 新建 `ATOMS_API_ORIGIN`，值为实际分配的 `https://<服务名>.onrender.com`，不带路径、查询或末尾斜杠。回到 Actions → CI → Run workflow，选 `main` 重新发布。浏览器的网络面板应显示该域名下的能力请求返回 200。
-4. **按需启用。** 在 Render 的 Environment 按上文配置模型或发布变量，保存并重新部署。刷新工作台后核对功能入口。生成访问码给获准试用的用户，发布管理口令仅供发布者使用。不要把任何口令、令牌或密钥写进前端仓库变量、源码或构建产物。
+4. **按需启用。** 在 Render 的 Environment 配置[模型与访问码](https://github.com/Clarkliang/mini-atoms#让-alex-生成新的应用)或[发布凭据](https://github.com/Clarkliang/mini-atoms#发布到应用广场)，保存并重新部署。刷新工作台后核对功能入口。生成访问码给获准试用的用户，发布管理口令仅供发布者使用。不要把任何口令、令牌或密钥写进前端仓库变量、源码或构建产物。
 
-前端随 `main` 更新。Blueprint 默认关闭后端自动部署，更新 API 代码后在 Render 选择 Manual Deploy → Deploy latest commit。免费实例空闲 15 分钟会休眠，再次访问可能需要约一分钟唤醒。带宽和构建分钟数有额度限制，模型调用另计。[Render 免费实例说明](https://render.com/docs/free)
+前端随 `main` 更新。Render 后端需通过 Manual Deploy 部署最新提交。免费实例可能休眠，模型调用另计。详见 [Render 免费实例说明](https://render.com/docs/free)。
 
-实时生成在单个进程内同时允许一个任务，每分钟最多 6 次模型请求。重启会清空计数。面向更多用户开放前还需统一身份验证、跨实例限流和预算控制。
+生成模型由服务端的 `OPENAI_MODEL` 指定，代码默认使用 `gpt-5.4-mini`。单进程计数会随重启清空。
 
 </details>
 
@@ -278,5 +273,54 @@ python3 -m http.server 3211 --bind 127.0.0.1 --directory out
 ```
 
 </details>
+
+<details>
+<summary>测试覆盖与复现命令</summary>
+
+| 验证目标 | 可复现的测试 |
+| --- | --- |
+| 首次生成、增量修改、修复和取消 | [生成接口测试](tests/agent.test.mjs) · [工作台端到端测试](tests/generation.e2e.mjs) |
+| 沙箱隔离、旧版分支、跨窗口冲突、保存失败 | [浏览器测试](tests/workspace.browser.mjs) |
+| 重复发布、远端冲突、网页与列表一起提交 | [发布测试](tests/github.test.mjs) · [广场测试](tests/gallery.browser.mjs) · [独立网页测试](tests/pages.browser.mjs) |
+| Pages 子路径、后端冷启动、跨域预检和口令隔离 | [跨域端到端测试](tests/split.e2e.mjs) · [独立 API 测试](tests/api.test.mjs) |
+
+[持续集成](.github/workflows/ci.yml)使用真实浏览器和模拟的模型、GitHub 接口。测试无需密钥，不验证外部账号权限或可用额度。
+
+在执行过 `npm ci` 的仓库根目录运行以下命令。已有浏览器时可设置 `CHROME_PATH`，跳过安装 Chromium。
+
+```bash
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run test:browser
+npm run test:e2e
+npm run test:split
+```
+
+</details>
+
+### 未来拓展与迭代
+
+#### 1. 完善 Agent 能力
+
+- **调优代码生成效果。** 建立覆盖首次生成、多轮修改和错误修复的自动化评测集。通过页面启动成功率、关键交互通过率和回归测试结果，评估提示词、源码上下文选择和错误反馈策略的效果。
+- **探索 Agent 编排方式。** 简单改动沿用单次工具调用。对跨文件任务，尝试让 Agent 拆解需求、定位源码、修改文件、运行测试并根据失败原因修复。在相同预算下，对比单个 Agent 和多个 Agent 分工协作的成功率、耗时与成本。
+- **支持自定义 Skill 和工具。** 开放注册接口，让开发者用 Skill 封装领域知识和操作流程，用工具执行源码检索、文件修改和自动化测试。Agent 按任务加载所需能力，工具按项目授权，发布等操作仍需用户确认。
+
+#### 2. 多用户与多模型适配
+
+- **多用户。** 为工作台引入账号和团队空间，按项目分配查看、编辑和发布权限，按成员记录模型用量并设置预算。
+- **多模型。** 在服务端增加模型适配层，统一处理工具调用、返回格式和错误，将生成结果转换为现有的文件变更 `Change`。用同一套测试比较不同模型的质量、延迟和成本，支持为局部修改和复杂生成分别选择模型。
+
+#### 3. 项目级源码管理
+
+将固定的三个文件扩展为包含组件、静态资源、依赖清单和构建配置的项目目录。支持从 GitHub 导入仓库，让 Agent 在独立分支上修改代码。用户可以逐文件审阅差异、解决冲突并合并修改。每次发布关联具体的 Git 提交，方便追溯线上版本和回滚。
+
+#### 4. 生成并发布带完整后端能力的应用
+
+当前生成的应用是静态网页，Render 承载的是工作台自身的 API。后续计划让 Agent 根据业务需求设计数据模型和接口，生成前端页面、后端服务及数据库迁移脚本，并通过集成测试验证身份认证、访问权限和数据读写。
+
+发布时，为每个应用提供隔离的后端运行环境，配置数据库和服务端密钥。先在预览环境验证前后端交互和数据迁移，再经用户确认上线。上线后提供健康检查、运行日志和版本回滚，数据库迁移另设备份与恢复流程。
 
 [视觉素材与来源](docs/visuals.md)

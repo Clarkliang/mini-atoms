@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="269" viewBox="0 0 1080 269" role="img" aria-labelledby="title desc" lang="zh-CN">
+<title id="title">版本分支与并发保存</title>
+<desc id="desc">v2 和 v3 均以 v1 为父版本。标签页 A 写入 v3 后，项目修订号变为 3。标签页 B 仍预期修订号为 2，因此保存中止。</desc>
+<defs><style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif}.mono{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}</style>
+<marker id="tip006c5b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9Z" fill="#006c5b"/></marker>
+<marker id="tip496975" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9Z" fill="#496975"/></marker></defs>
+<rect x="0" y="0" width="1080" height="269" rx="20" fill="#f4f7f8" stroke="none" stroke-width="1.5"/>
+<path d="M486 26V242" fill="none" stroke="#ccdcdf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(32 25) scale(0.94)"><path d="M7 8v12m0-12a3 3 0 1 1 0-6a3 3 0 1 1 0 6ZM7 26a3 3 0 1 1 0-6a3 3 0 1 1 0 6Zm14-17a3 3 0 1 1 0-6a3 3 0 1 1 0 6ZM7 19C7 12 21 18 21 9" fill="none" stroke="#006c5b" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="70" y="47" fill="#172f35" font-size="23" font-weight="660" text-anchor="start">从 v1 继续修改</text>
+<path d="M91 121H224" fill="none" stroke="#94acb5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M174 121H227" fill="none" stroke="#496975" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#tip496975)"/>
+<path d="M122 121H139Q157 121 157 139V189Q157 207 175 207H227" fill="none" stroke="#006c5b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#tip006c5b)"/>
+<circle cx="91" cy="121" r="30" fill="#fff" stroke="#95b4b3" stroke-width="2.5"/>
+<text x="91" y="128" fill="#172f35" font-size="22" font-weight="680" text-anchor="middle" class="mono">v1</text>
+<circle cx="262" cy="121" r="30" fill="#fff" stroke="#95b4b3" stroke-width="2.5"/>
+<text x="262" y="128" fill="#172f35" font-size="22" font-weight="680" text-anchor="middle" class="mono">v2</text>
+<circle cx="262" cy="207" r="30" fill="#006c5b" stroke="#006c5b" stroke-width="2.5"/>
+<text x="262" y="214" fill="white" font-size="22" font-weight="680" text-anchor="middle" class="mono">v3</text>
+<text x="91" y="181" fill="#425d66" font-size="19" font-weight="560" text-anchor="middle">父版本</text>
+<text x="311" y="116" fill="#172f35" font-size="20" font-weight="620" text-anchor="start">第一次修改</text>
+<text x="311" y="144" fill="#425d66" font-size="18" font-weight="500" text-anchor="start">仍可回看</text>
+<text x="311" y="202" fill="#006c5b" font-size="20" font-weight="650" text-anchor="start">最新版本</text>
+<text x="311" y="229" fill="#006c5b" font-size="18" font-weight="590" text-anchor="start" class="mono">headId → v3</text>
+<g transform="translate(516 25) scale(0.94)"><path d="M3 6a11 4 0 1 1 22 0a11 4 0 1 1-22 0ZM3 6v16a11 4 0 0 0 22 0V6M3 14a11 4 0 0 0 22 0" fill="none" stroke="#2754a2" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="555" y="47" fill="#172f35" font-size="23" font-weight="660" text-anchor="start">两个标签页都读到 revision = 2</text>
+<path d="M549 118V207" fill="none" stroke="#9ab9c6" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="549" cy="114" r="20" fill="#006c5b" stroke="none" stroke-width="2"/>
+<text x="549" y="121" fill="#fff" font-size="20" font-weight="680" text-anchor="middle">A</text>
+<text x="590" y="110" fill="#006c5b" font-size="21" font-weight="660" text-anchor="start">标签页 A 先保存</text>
+<text x="590" y="140" fill="#425d66" font-size="20" font-weight="480" text-anchor="start">写入 v3，项目修订号从 2 变为 3</text>
+<circle cx="549" cy="205" r="20" fill="#91501a" stroke="none" stroke-width="2"/>
+<text x="549" y="212" fill="#fff" font-size="20" font-weight="680" text-anchor="middle">B</text>
+<text x="590" y="201" fill="#91501a" font-size="21" font-weight="660" text-anchor="start">标签页 B 随后保存</text>
+<text x="590" y="231" fill="#425d66" font-size="20" font-weight="480" text-anchor="start">预期修订号为 2，实际为 3，写入中止</text>
+</svg>

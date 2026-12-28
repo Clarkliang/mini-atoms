@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="317" viewBox="0 0 1080 317" role="img" aria-labelledby="title desc" lang="zh-CN">
+<title id="title">候选页面何时替换旧预览</title>
+<desc id="desc">候选页在隐藏的 iframe 中试运行。收到 ready 后保存快照，事务提交后才切换预览。启动未通过或保存失败都不会替换旧页，保存失败时仍可导出草稿。</desc>
+<defs><style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif}.mono{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}</style>
+<marker id="tip006c5b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9Z" fill="#006c5b"/></marker></defs>
+<rect x="0" y="0" width="1080" height="317" rx="20" fill="#f4f7f8" stroke="none" stroke-width="1.5"/>
+<rect x="24" y="20" width="736" height="48" rx="10" fill="#e0e9ec" stroke="none" stroke-width="1.5"/>
+<g transform="translate(292 32) scale(0.84)"><path d="M1 14Q14-5 27 14Q14 33 1 14ZM9 14a5 5 0 1 1 10 0a5 5 0 1 1-10 0" fill="none" stroke="#496975" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="326" y="51" fill="#496975" font-size="21" font-weight="620" text-anchor="start">旧预览保持可见</text>
+<rect x="778" y="20" width="278" height="48" rx="10" fill="#e2f2ed" stroke="none" stroke-width="1.5"/>
+<g transform="translate(843 32) scale(0.84)"><path d="M2 14a12 12 0 1 1 24 0a12 12 0 1 1-24 0ZM8 14l4 4 8-9" fill="none" stroke="#006c5b" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="877" y="51" fill="#006c5b" font-size="21" font-weight="650" text-anchor="start">新版可见</text>
+<path d="M769 19V278" fill="none" stroke="#aac0c6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 7"/>
+<rect x="24" y="95" width="278" height="98" rx="12" fill="white" stroke="#cfdfdf" stroke-width="1.5"/>
+<g transform="translate(78 112) scale(0.91)"><path d="M4 3h20a2 2 0 0 1 2 2v17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM2 10h24M6 6.5h.4m3.8 0h.4M8 15h12m-12 4h6" fill="none" stroke="#006c5b" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="114" y="134" fill="#172f35" font-size="23" font-weight="660" text-anchor="start">候选页试运行</text>
+<text x="163" y="169" fill="#425d66" font-size="19" font-weight="500" text-anchor="middle">在隐藏的 iframe 中启动</text>
+<rect x="401" y="95" width="278" height="98" rx="12" fill="white" stroke="#cfdfdf" stroke-width="1.5"/>
+<g transform="translate(455 112) scale(0.91)"><path d="M3 6a11 4 0 1 1 22 0a11 4 0 1 1-22 0ZM3 6v16a11 4 0 0 0 22 0V6M3 14a11 4 0 0 0 22 0" fill="none" stroke="#006c5b" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="491" y="134" fill="#172f35" font-size="23" font-weight="660" text-anchor="start">写入本地快照</text>
+<text x="540" y="169" fill="#425d66" font-size="19" font-weight="500" text-anchor="middle">在 IndexedDB 中保存</text>
+<rect x="778" y="95" width="278" height="98" rx="12" fill="#ecf8f3" stroke="#acd5c5" stroke-width="1.5"/>
+<g transform="translate(844 112) scale(0.91)"><path d="M2 14a12 12 0 1 1 24 0a12 12 0 1 1-24 0ZM8 14l4 4 8-9" fill="none" stroke="#006c5b" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="880" y="134" fill="#006c5b" font-size="23" font-weight="660" text-anchor="start">切换预览</text>
+<text x="917" y="169" fill="#425d66" font-size="19" font-weight="500" text-anchor="middle">显示候选页，卸载旧页</text>
+<rect x="305" y="120" width="93" height="38" rx="0" fill="#f4f7f8" stroke="none" stroke-width="1.5"/>
+<text x="351" y="135" fill="#006c5b" font-size="17" font-weight="580" text-anchor="middle" class="mono">ready</text>
+<path d="M306 151H397" fill="none" stroke="#006c5b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#tip006c5b)"/>
+<rect x="685" y="114" width="88" height="52" rx="0" fill="#f4f7f8" stroke="none" stroke-width="1.5"/>
+<text x="729" y="135" fill="#006c5b" font-size="19" font-weight="610" text-anchor="middle">提交成功</text>
+<path d="M683 151H774" fill="none" stroke="#006c5b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#tip006c5b)"/>
+<path d="M163 194V222M540 194V222" fill="none" stroke="#b2763d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5"/>
+<rect x="24" y="221" width="278" height="76" rx="12" fill="#fff3e1" stroke="#e7cdac" stroke-width="1.5"/>
+<rect x="401" y="221" width="278" height="76" rx="12" fill="#fff3e1" stroke="#e7cdac" stroke-width="1.5"/>
+<text x="163" y="251" fill="#91501a" font-size="20" font-weight="650" text-anchor="middle">启动检查未通过</text>
+<text x="163" y="279" fill="#91501a" font-size="18" font-weight="500" text-anchor="middle">释放候选页，保留旧预览</text>
+<text x="540" y="251" fill="#91501a" font-size="20" font-weight="650" text-anchor="middle">本地保存失败</text>
+<text x="540" y="279" fill="#91501a" font-size="18" font-weight="500" text-anchor="middle">草稿仍可从内存导出</text>
+<g transform="translate(813 231) scale(0.8)"><path d="M2 14a12 12 0 1 1 24 0a12 12 0 1 1-24 0ZM14 7v8l5 3" fill="none" stroke="#496975" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="847" y="250" fill="#496975" font-size="19" font-weight="600" text-anchor="start">启动后的交互错误</text>
+<text x="917" y="279" fill="#425d66" font-size="18" font-weight="500" text-anchor="middle">提示用户，由用户决定是否修复</text>
+</svg>

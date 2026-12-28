@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="292" viewBox="0 0 1080 292" role="img" aria-labelledby="title desc" lang="zh-CN">
+<title id="title">源码同步、网页发布与失败重试</title>
+<desc id="desc">后端先同步 main 的项目源码，再提交 gh-pages 的应用入口和广场首页。网页提交失败后，用户可重发同一版本。源码相同则复用，网页成功提交后等待 Pages 部署。</desc>
+<defs><style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif}.mono{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}</style>
+<marker id="tip006c5b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9Z" fill="#006c5b"/></marker>
+<marker id="tip2754a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9Z" fill="#2754a2"/></marker>
+<marker id="tip91501a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9Z" fill="#91501a"/></marker></defs>
+<rect x="0" y="0" width="1080" height="292" rx="20" fill="#f4f7f8" stroke="none" stroke-width="1.5"/>
+<rect x="24" y="22" width="296" height="157" rx="14" fill="white" stroke="#bfd2ec" stroke-width="1.5"/>
+<rect x="25" y="23" width="294" height="55" rx="13" fill="#e7effc" stroke="none" stroke-width="1.5"/>
+<rect x="25" y="55" width="294" height="24" rx="0" fill="#e7effc" stroke="none" stroke-width="1.5"/>
+<g transform="translate(43 37) scale(0.94)"><path d="M7 8v12m0-12a3 3 0 1 1 0-6a3 3 0 1 1 0 6ZM7 26a3 3 0 1 1 0-6a3 3 0 1 1 0 6Zm14-17a3 3 0 1 1 0-6a3 3 0 1 1 0 6ZM7 19C7 12 21 18 21 9" fill="none" stroke="#2754a2" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="82" y="59" fill="#2754a2" font-size="24" font-weight="660" text-anchor="start" class="mono">main</text>
+<rect x="392" y="22" width="296" height="157" rx="14" fill="white" stroke="#bfd2ec" stroke-width="1.5"/>
+<rect x="393" y="23" width="294" height="55" rx="13" fill="#e7effc" stroke="none" stroke-width="1.5"/>
+<rect x="393" y="55" width="294" height="24" rx="0" fill="#e7effc" stroke="none" stroke-width="1.5"/>
+<g transform="translate(411 37) scale(0.94)"><path d="M7 8v12m0-12a3 3 0 1 1 0-6a3 3 0 1 1 0 6ZM7 26a3 3 0 1 1 0-6a3 3 0 1 1 0 6Zm14-17a3 3 0 1 1 0-6a3 3 0 1 1 0 6ZM7 19C7 12 21 18 21 9" fill="none" stroke="#2754a2" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="450" y="59" fill="#2754a2" font-size="24" font-weight="660" text-anchor="start" class="mono">gh-pages</text>
+<rect x="760" y="22" width="296" height="157" rx="14" fill="white" stroke="#b8d9ce" stroke-width="1.5"/>
+<rect x="761" y="23" width="294" height="55" rx="13" fill="#e2f2ed" stroke="none" stroke-width="1.5"/>
+<rect x="761" y="55" width="294" height="24" rx="0" fill="#e2f2ed" stroke="none" stroke-width="1.5"/>
+<g transform="translate(779 37) scale(0.94)"><path d="M2 14a12 12 0 1 1 24 0a12 12 0 1 1-24 0ZM2 14h24M14 2C7 7 7 21 14 26C21 21 21 7 14 2Z" fill="none" stroke="#006c5b" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="818" y="59" fill="#006c5b" font-size="24" font-weight="660" text-anchor="start">GitHub Pages</text>
+<path d="M324 101H388" fill="none" stroke="#2754a2" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#tip2754a2)"/>
+<path d="M692 101H756" fill="none" stroke="#006c5b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#tip006c5b)"/>
+<text x="44" y="115" fill="#172f35" font-size="21" font-weight="630" text-anchor="start">同步选定版本的源码</text>
+<text x="44" y="151" fill="#425d66" font-size="19" font-weight="580" text-anchor="start" class="mono">projects/&lt;projectId&gt;/</text>
+<text x="412" y="115" fill="#172f35" font-size="21" font-weight="630" text-anchor="start">一次提交更新两处页面</text>
+<text x="412" y="151" fill="#425d66" font-size="19" font-weight="500" text-anchor="start">应用入口和广场首页</text>
+<text x="780" y="115" fill="#172f35" font-size="21" font-weight="630" text-anchor="start">部署完成后可访问</text>
+<text x="780" y="151" fill="#425d66" font-size="19" font-weight="500" text-anchor="start">广场首页和 /&lt;projectId&gt;/</text>
+<path d="M540 182V229Q540 244 525 244H187Q172 244 172 229V182" fill="none" stroke="#91501a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 6" marker-end="url(#tip91501a)"/>
+<rect x="210" y="218" width="292" height="50" rx="11" fill="#fff3e1" stroke="#e8cba7" stroke-width="1.5"/>
+<text x="356" y="251" fill="#91501a" font-size="21" font-weight="650" text-anchor="middle">用户重新发布同一版本</text>
+<circle cx="540" cy="210" r="5" fill="#91501a" stroke="none" stroke-width="2"/>
+<text x="566" y="218" fill="#91501a" font-size="20" font-weight="600" text-anchor="start">网页提交失败时，工作台保留源码回执。</text>
+<text x="566" y="253" fill="#425d66" font-size="19" font-weight="500" text-anchor="start">重试时源码相同则复用已有提交。</text>
+</svg>
