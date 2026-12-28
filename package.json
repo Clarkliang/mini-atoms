@@ -6,6 +6,7 @@
     "node": ">=22.22.0"
   },
   "scripts": {
+    "postinstall": "node scripts/build-react.mjs",
     "dev": "next dev --webpack --hostname 127.0.0.1",
     "build": "next build --webpack",
     "build:demo": "ATOMS_STATIC=1 next build --webpack",
@@ -14,7 +15,7 @@
     "start:api": "node --experimental-strip-types src/server/start.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "test:browser": "node --test tests/*.browser.mjs",
+    "test:browser": "node --experimental-strip-types --test tests/*.browser.mjs",
     "test:split": "ATOMS_SPLIT_TEST=1 ATOMS_API_ORIGIN=http://127.0.0.1:14321 npm run build:pages && node --experimental-strip-types --test tests/split.e2e.mjs",
     "test:e2e": "node tests/run-e2e.mjs"
   },
@@ -28,6 +29,7 @@
     "@types/node": "22.20.8",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "esbuild": "0.25.12",
     "playwright": "1.66.1",
     "typescript": "5.9.3"
   }

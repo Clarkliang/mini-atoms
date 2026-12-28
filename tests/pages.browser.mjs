@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
-import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
 import { chromium } from 'playwright'
-
-const source = await readFile(new URL('../src/lib/pages-document.ts', import.meta.url), 'utf8')
-const { pagesDocument } = await import(
-  'data:text/javascript,' + encodeURIComponent(stripTypeScriptTypes(source))
-)
+import { pagesDocument, sourceDocument } from '../src/lib/pages-document.ts'
 
 test('Pages 子目录独立运行中文应用，沙箱隔离宿主页并保留样式和表单交互', async () => {
   const url = 'https://example.invalid/mini-atoms-projects/Trip_2/'
@@ -38,6 +32,57 @@ test('Pages 子目录独立运行中文应用，沙箱隔离宿主页并保留�
     assert.equal(await result.textContent(), '杭州 · </script></iframe>')
     assert.equal(await result.evaluate((el) => getComputedStyle(el).color), 'rgb(12, 34, 56)')
     assert.equal(page.url(), url)
+  } finally {
+    await browser.close()
+  }
+})
+
+test('React 源码入口和 Pages 离线加载运行库，支持 Hooks 与表单提交', async () => {
+  const files = {
+    runtime: 'react',
+    html: '<div id="root"><h1>计数器</h1></div>',
+    css: 'button { color: rgb(42, 68, 96) }',
+    js: `const h = React.createElement
+      function Counter() {
+        const [count, set] = React.useState(0)
+        return h('form', {
+          onSubmit(event) { event.preventDefault(); set(n => n + 1) }
+        }, h('button', { type: 'submit' }, '计数 ' + count))
+      }
+      ReactDOM.createRoot(document.getElementById('root')).render(h(Counter))`,
+  }
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    const resources = new Map([
+      ['https://example.invalid/source/', ['text/html', sourceDocument(files)]],
+      ['https://example.invalid/source/styles.css', ['text/css', files.css]],
+      ['https://example.invalid/source/app.js', ['text/javascript', files.js]],
+      ['https://example.invalid/pages/', ['text/html', pagesDocument('counter', files)]],
+    ])
+    const outside = []
+    await page.route('**/*', (route) => {
+      const url = route.request().url()
+      const resource = resources.get(url)
+      if (resource) return route.fulfill({ contentType: resource[0], body: resource[1] })
+      outside.push(url)
+      return route.abort()
+    })
+    for (const target of ['source', 'pages']) {
+      const url = 'https://example.invalid/' + target + '/'
+      await page.goto(url)
+      const app = target === 'pages' ? page.frameLocator('iframe') : page
+      if (target === 'pages') {
+        assert.equal(await page.locator('iframe').getAttribute('sandbox'), 'allow-scripts allow-forms')
+        assert.equal(await page.evaluate(() => typeof window.React), 'undefined')
+      }
+      await app.getByRole('button', { name: '计数 0' }).click()
+      const updated = app.getByRole('button', { name: '计数 1' })
+      assert.equal(await updated.evaluate((el) => getComputedStyle(el).color), 'rgb(42, 68, 96)')
+      assert.equal(page.url(), url)
+    }
+    assert.deepEqual(outside, [])
   } finally {
     await browser.close()
   }

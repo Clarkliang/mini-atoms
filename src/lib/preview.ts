@@ -1,8 +1,9 @@
 /** 浏览器端预览。html 只写 body 内容，事件绑定放在 js 中。 */
-export type AppFiles = { html: string; css: string; js: string }
+import { resolveRuntime, type AppSource } from './app-runtime.ts'
+export type { AppFiles } from './app-runtime.ts'
 export type PreviewEvent = { type: 'ready' } | { type: 'error' | 'timeout'; message: string }
 
-function buildDocument(files: AppFiles, id: string) {
+function buildDocument(files: AppSource, id: string, library: string) {
   const nonce = crypto.getRandomValues(new Uint32Array(4)).join('-')
   const policy = [
     "default-src 'none'",
@@ -14,7 +15,7 @@ function buildDocument(files: AppFiles, id: string) {
   ].join('; ')
   const target = location.origin === 'null' ? '*' : location.origin
   // 防止生成代码中的 </script> 等片段提前结束宿主脚本。
-  const payload = JSON.stringify({ files, id, target }).replace(/</g, '\\u003c')
+  const payload = JSON.stringify({ files, id, target, library }).replace(/</g, '\\u003c')
   return `<!doctype html>
 <html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${policy}">
@@ -24,7 +25,7 @@ function buildDocument(files: AppFiles, id: string) {
   const bootstrap = document.currentScript;
   const nonce = bootstrap.nonce;
   bootstrap.remove();
-  const { files, id, target } = ${payload};
+  const { files, id, target, library } = ${payload};
   const send = (type, message = '') => parent.postMessage({ id, type, message }, target);
   let failed = false;
   function fail(reason) {
@@ -34,8 +35,23 @@ function buildDocument(files: AppFiles, id: string) {
     try { message = String(reason || message).slice(0, 600); } catch {}
     send('error', message);
   }
-  window.addEventListener('error', e => fail(e.message + ' (行 ' + e.lineno + ')'));
+  window.addEventListener('error', e => {
+    let hint = '';
+    if (library && e.message.includes("Unexpected token '<'")) {
+      hint = '。当前环境不编译 JSX，请使用 React.createElement。';
+    } else if (library && e.message.includes('ReactDOM.render is not a function')) {
+      hint = '。React 19 请使用 ReactDOM.createRoot(...).render(...)。';
+    }
+    fail(e.message + ' (行 ' + e.lineno + ')' + hint);
+  });
   window.addEventListener('unhandledrejection', e => fail(e.reason));
+  // 原生模态框在沙箱中可能被静默忽略。向工作台返回可操作的诊断。
+  for (const name of ['prompt', 'confirm', 'alert']) {
+    window[name] = () => {
+      fail('沙箱不支持 window.' + name + '()。请改用行内输入框或页面内 <dialog>，提供保存与取消。');
+      return name === 'confirm' ? false : name === 'prompt' ? null : undefined;
+    };
+  }
   // 阻止常见的页面跳转。不能把此机制当作网络或进程级隔离。
   document.addEventListener('submit', e => e.preventDefault(), true);
   document.addEventListener('click', e => {
@@ -77,11 +93,16 @@ function buildDocument(files: AppFiles, id: string) {
   style.textContent = files.css;
   document.head.append(style);
   document.body.append(fragment.content);
-  const script = document.createElement('script');
-  script.nonce = nonce;
-  script.textContent = files.js;
-  document.body.append(script);
-  script.remove();
+  // 运行库和用户脚本分开执行，保留报错时对应的用户代码行号。
+  function run(source) {
+    const script = document.createElement('script');
+    script.nonce = nonce;
+    script.textContent = source;
+    document.body.append(script);
+    script.remove();
+  }
+  if (library) run(library);
+  if (!failed) run(files.js);
 })();
 </script></body></html>`
 }
@@ -93,16 +114,17 @@ function buildDocument(files: AppFiles, id: string) {
  */
 export function mountPreview(
   host: HTMLElement,
-  files: AppFiles,
+  files: AppSource,
   onEvent: (event: PreviewEvent) => void,
 ): () => void {
   const id = crypto.getRandomValues(new Uint32Array(4)).join('-')
   const frame = document.createElement('iframe')
   frame.title = '应用预览'
-  frame.setAttribute('sandbox', 'allow-scripts')
+  frame.setAttribute('sandbox', 'allow-scripts allow-forms')
   frame.referrerPolicy = 'no-referrer'
   frame.style.cssText = 'display:block;width:100%;height:100%;border:0'
-  frame.srcdoc = buildDocument(files, id)
+  const needsReact = resolveRuntime(files.js, files.runtime) === 'react'
+  let disposed = false
   let ready = false
 
   function stopListening() {
@@ -123,13 +145,34 @@ export function mountPreview(
     }
   }
 
-  const timer = window.setTimeout(() => {
-    stopListening()
-    onEvent({ type: 'timeout', message: '3 秒内未收到预览启动信号' })
-  }, 3000)
-  window.addEventListener('message', receive)
-  host.append(frame)
+  // 冷启动只在宿主加载站点自带的代码块，不从 iframe 访问 CDN。
+  // 运行库下载失败不计为生成代码错误，避免无意义的模型重试。
+  let timer: number
+  function start(library: string) {
+    if (disposed) return
+    window.clearTimeout(timer)
+    frame.srcdoc = buildDocument(files, id, library)
+    timer = window.setTimeout(() => {
+      stopListening()
+      onEvent({ type: 'timeout', message: '3 秒内未收到预览启动信号' })
+    }, 3000)
+    window.addEventListener('message', receive)
+    host.append(frame)
+  }
+  if (needsReact) {
+    const unavailable = () => {
+      if (disposed) return
+      disposed = true
+      window.clearTimeout(timer)
+      onEvent({ type: 'timeout', message: 'React 运行库加载失败，请刷新工作台后重试。' })
+    }
+    timer = window.setTimeout(unavailable, 10000)
+    void import('./react.generated.ts').then(({ reactRuntime }) => start(reactRuntime), unavailable)
+  } else {
+    start('')
+  }
   return () => {
+    disposed = true
     stopListening()
     frame.remove()
   }

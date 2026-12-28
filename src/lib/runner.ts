@@ -1,5 +1,5 @@
 import type { Change } from './workspace'
-import type { AppFiles } from './preview'
+import { resolveRuntime, type AppSource } from './app-runtime.ts'
 import { apiFetch } from './api-client.ts'
 
 export const sourceUrl = 'https://github.com/Clarkliang/mini-atoms'
@@ -24,7 +24,7 @@ export const prompts = [
   ],
   [
     '待办清单',
-    '设计一个清爽的每日待办清单，可以添加、编辑、删除任务，标记完成，筛选状态，并展示当天的完成进度。',
+    '设计一个清爽的每日待办清单。点击添加或按回车都能新增任务。支持行内编辑、保存、取消、删除、标记完成和筛选状态，展示当天的完成进度。',
   ],
   [
     '专注时钟',
@@ -78,7 +78,7 @@ export async function requestChange(
   job: Job,
   code: string,
   context: {
-    files: AppFiles | null
+    files: AppSource | null
     diagnostic?: string
     signal: AbortSignal
   },
@@ -103,10 +103,12 @@ export async function requestChange(
     }
   }
   const headers = new Headers({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + code })
+  const source = context.files
   const body = {
     mode: 'live',
     goal: job.goal,
-    files: context.files,
+    runtime: source ? resolveRuntime(source.js, source.runtime) : undefined,
+    files: source ? { html: source.html, css: source.css, js: source.js } : null,
     diagnostic: context.diagnostic || job.diagnostic,
   }
   const res = await apiFetch('/api/agent', {

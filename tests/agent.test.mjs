@@ -8,18 +8,20 @@ const access = randomBytes(24).toString('hex')
 const dummyKey = randomBytes(24).toString('hex')
 let requests = 0
 let answer
+let requestBody
 globalThis.fetch = async (url, init) => {
   requests++
   assert.equal(url, 'https://api.openai.com/v1/chat/completions')
   assert.equal(init.headers.Authorization, 'Bearer ' + dummyKey)
   assert(!init.body.includes(access))
   assert(!init.body.includes(dummyKey))
-  assert.equal(JSON.parse(init.body).tool_choice.function.name, 'write_files')
+  requestBody = JSON.parse(init.body)
+  assert.equal(requestBody.tool_choice.function.name, 'write_files')
   return answer()
 }
 const live = { mode: 'live', goal: '制作一个计数器', files: null }
 const files = { html: '<button>1</button>', css: '', js: '' }
-const action = (entries) =>
+const action = (entries, runtime) =>
   Response.json({
     choices: [
       {
@@ -29,6 +31,7 @@ const action = (entries) =>
               function: {
                 name: 'write_files',
                 arguments: JSON.stringify({
+                  runtime,
                   summary: '完成',
                   files: entries.map(([name, content]) => ({ name, content })),
                 }),
@@ -39,7 +42,7 @@ const action = (entries) =>
       },
     ],
   })
-function send(data, token = '') {
+function send(data, token = '', handler = POST) {
   const req = new Request('http://localhost/api/agent', {
     method: 'POST',
     body: JSON.stringify(data),
@@ -48,7 +51,7 @@ function send(data, token = '') {
       authorization: 'Bearer ' + token,
     },
   })
-  return POST(req)
+  return handler(req)
 }
 test.beforeEach(() => {
   Object.assign(process.env, {
@@ -71,6 +74,7 @@ test('无凭据样例，两份内容各自可辨，模拟两杯和空单', async
     assert.equal(r.status, 200)
     const result = await r.json()
     assert.equal(result.mode, 'sample')
+    assert.equal(result.runtime, 'vanilla')
     const app = Object.fromEntries(result.files.map((f) => [f.name, f.content]))
     assert.equal(app.html.includes('外带'), version === 2)
     const nodes = Object.fromEntries([...app.html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, {}]))
@@ -140,6 +144,8 @@ test('拒绝超限输入和隐式切换模式', async () => {
   assert.equal((await send({ goal: 'test' }, access)).status, 400)
   assert.equal((await send({ ...live, goal: 'a'.repeat(3001) }, access)).status, 400)
   assert.equal((await send({ ...live, goal: 'a'.repeat(800001) }, access)).status, 413)
+  for (const runtime of ['vue', null, ['react']])
+    assert.equal((await send({ ...live, runtime }, access)).status, 400)
   assert.equal(requests, 0)
 })
 test('工具调用的首次完整输出和二次局部修改', async () => {
@@ -147,11 +153,60 @@ test('工具调用的首次完整输出和二次局部修改', async () => {
   assert.equal(r.status, 200)
   const data = await r.json()
   assert.equal(data.mode, 'live')
+  assert.equal(data.runtime, 'vanilla')
   assert.equal(data.files.length, 3)
   answer = () => action([['js', 'const count = 1;']])
   const edit = await send({ ...live, files, diagnostic: 'missing count' }, access)
   assert.equal((await edit.json()).files.length, 1)
   assert.equal(requests, 2)
+})
+test('React 运行环境随增量修改和诊断传递，旧结果可推断，非法工具值被拒绝', async () => {
+  const { POST: generate } = await import('../src/app/api/agent/route.ts?runtime-test')
+  const goal = '用 React 做一个计数器'
+  const app = {
+    html: '<div id="app"><h1>计数器</h1></div>',
+    css: '',
+    js: 'ReactDOM.createRoot(document.getElementById("app")).render(React.createElement("button", null, 0))',
+  }
+  answer = () => action(Object.entries(app), 'react')
+  const first = await send({ ...live, goal }, access, generate)
+  assert.equal((await first.json()).runtime, 'react')
+  const tool = requestBody.tools[0].function
+  assert.equal(tool.strict, true)
+  assert.ok(tool.parameters.required.includes('runtime'))
+  assert.deepEqual(tool.parameters.properties.runtime.enum, ['vanilla', 'react'])
+  const system = requestBody.messages[0].content
+  for (const term of [
+    'React.createElement',
+    'ReactDOM.createRoot',
+    'JSX',
+    'preventDefault',
+    'prompt',
+    '<dialog>',
+  ])
+    assert.ok(system.includes(term), term)
+
+  answer = () => action([['css', 'button { color: red }']], 'vanilla')
+  const edit = await send({ ...live, files: app, diagnostic: '颜色不清楚' }, access, generate)
+  assert.equal((await edit.json()).runtime, 'react')
+  assert.deepEqual(JSON.parse(requestBody.messages[1].content), {
+    goal: live.goal,
+    runtime: 'react',
+    files: app,
+    diagnostic: '颜色不清楚',
+  })
+
+  answer = () => action(Object.entries(app))
+  const legacy = await send({ ...live, goal }, access, generate)
+  assert.equal((await legacy.json()).runtime, 'react')
+  answer = () => action([['js', app.js]])
+  const repair = await send({ ...live, files: app, runtime: 'react' }, access, generate)
+  assert.equal((await repair.json()).runtime, 'react')
+  assert.equal(JSON.parse(requestBody.messages[1].content).runtime, 'react')
+
+  answer = () => action([['css', '']], 'unknown')
+  assert.equal((await send({ ...live, files: app }, access, generate)).status, 502)
+  assert.equal(requests, 5)
 })
 test('拦截不完整的工具结果、非白名单文件名，丢弃上游错误正文', async () => {
   answer = () => action([['html', '<p>仅一个文件</p>']])

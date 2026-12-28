@@ -1,7 +1,8 @@
 // 个人演示用。仅在操作者确认目标后发布选定版本，不修改仓库权限。
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { resolveRuntime, serializeSource } from '../../../../lib/app-runtime.ts'
 import { pagesUrl } from '../../../../lib/pages-url.ts'
-import { pageMarker, pagesDocument } from '../../../../lib/pages-document.ts'
+import { pageMarker, pagesDocument, sourceDocument } from '../../../../lib/pages-document.ts'
 import { galleryDocument, galleryEntry, readGallery } from '../../../../lib/pages-gallery.ts'
 import { publishingConfig } from '../../../../server/capabilities.ts'
 
@@ -44,7 +45,7 @@ async function read(req: Request) {
     }
     chunks.push(part.value)
   }
-  const { projectId, baseTree, files, confirmedPublicRepo, confirmedPagesUrl } = JSON.parse(
+  const { projectId, baseTree, files, runtime, confirmedPublicRepo, confirmedPagesUrl } = JSON.parse(
     Buffer.concat(chunks).toString('utf8'),
   )
   if (
@@ -56,29 +57,18 @@ async function read(req: Request) {
   )
     throw new TypeError()
   const { html, css, js } = files
-  const index = [
-    '<!doctype html>',
-    '<html><head><meta charset="utf-8">',
-    '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<link rel="stylesheet" href="./styles.css">',
-    '<script defer src="./app.js"></script>',
-    '</head><body>',
-    html,
-    '</body></html>',
-    '',
-  ].join('\n')
-  const source = JSON.stringify({ format: 'mini-atoms/1', files: { html, css, js } }, null, 2)
+  const app = { html, css, js, runtime: resolveRuntime(js, runtime) }
   const entries = Object.entries({
-    'index.html': index,
+    'index.html': sourceDocument(app),
     'styles.css': css as string,
     'app.js': js as string,
-    'source.json': source,
+    'source.json': serializeSource(app),
   }).map(([path, content]) => ({ path, content, type: 'blob', mode: '100644' }))
   return {
     dir: 'projects/' + projectId,
     projectId,
     entries,
-    files: { html, css, js },
+    files: app,
     baseTree,
     confirmedPublicRepo,
     confirmedPagesUrl,
@@ -102,7 +92,7 @@ export async function POST(req: Request) {
   try {
     input = await read(req)
   } catch (e) {
-    return error('请检查项目 ID、同步记录及文件长度。', e instanceof RangeError ? 413 : 400)
+    return error('请检查项目 ID、运行环境、同步记录及文件长度。', e instanceof RangeError ? 413 : 400)
   }
   const { dir, projectId, entries, baseTree } = input
   if (input.confirmedPublicRepo !== repo) return error('请在工作台确认公开发布的目标仓库。', 403)

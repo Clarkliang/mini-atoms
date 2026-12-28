@@ -200,10 +200,11 @@ test('拒绝共用口令、预览部署及缺失配置', async () => {
   assert.equal(calls.length, 0)
 })
 
-test('路径穿越和超长文件在请求 GitHub 前被拒绝', async () => {
+test('路径穿越、未知运行环境和超长文件在请求 GitHub 前被拒绝', async () => {
   for (const body of [
     { projectId: '../.github/workflows' },
     { baseTree: 'x' },
+    { runtime: 'https://example.invalid/react.js' },
     { files: { ...files, js: 'x'.repeat(40001) } },
   ])
     assert.equal((await post({ ...input, ...body })).status, 400)
@@ -335,6 +336,7 @@ test('未配置 Pages 时保留四个源码文件和提交回执，避免展示�
     ['index.html', 'styles.css', 'app.js', 'source.json'],
   )
   assert.ok(entries[0].content.includes(files.html) && entries[0].content.includes('./app.js'))
+  assert.ok(!entries[0].content.includes('data:text/javascript'))
   assert.equal(entries[1].content, files.css)
   assert.equal(entries[2].content, files.js)
   assert.deepEqual(JSON.parse(entries[3].content), { format: 'mini-atoms/1', files })
@@ -368,6 +370,43 @@ function sourceAlreadyPushed() {
   ]
   calls = []
 }
+
+test('React 的两个入口内置同一份运行库，源码可重导入，旧客户端重试不重复写入', async () => {
+  remote.pages = site
+  const app = {
+    html: '<div id="root"><h1>计数器</h1><p>本地计数</p></div>',
+    css: 'button { color: red }',
+    js: "ReactDOM.createRoot(document.getElementById('root')).render(React.createElement('button', null, '0'))",
+  }
+  const body = { ...pagesInput, runtime: 'react', files: app }
+  const receipt = await (await post(body)).json()
+  assert.equal(receipt.previewUrl, previewUrl)
+  const entries = calls.find((c) => c.action === 'POST /git/trees').body.tree
+  const source = Object.fromEntries(entries.map(({ path, content }) => [path, content]))
+  assert.deepEqual(Object.keys(source), ['index.html', 'styles.css', 'app.js', 'source.json'])
+  assert.equal(source['app.js'], app.js)
+  assert.deepEqual(JSON.parse(source['source.json']), {
+    format: 'mini-atoms/1',
+    runtime: 'react',
+    files: app,
+  })
+  const scripts = (s) => [...s.matchAll(/data:text\/javascript;charset=utf-8;base64,([A-Za-z0-9+/=]+)/g)]
+  const main = scripts(source['index.html'])
+  const published = scripts(remote.siteFiles['cafe/index.html'])
+  assert.equal(main.length, 1)
+  assert.ok(main[0].index < source['index.html'].indexOf('./app.js'))
+  assert.equal(published.length, 2)
+  assert.equal(published[0][1], main[0][1])
+  assert.equal(Buffer.from(published[1][1], 'base64').toString(), app.js)
+  const [card] = readGallery(remote.siteFiles['index.html'])
+  assert.equal(card.title, '计数器')
+  assert.equal(card.description, '本地计数')
+  sourceAlreadyPushed()
+  const retry = await (await post({ ...pagesInput, files: app })).json()
+  assert.equal(retry.changed, false)
+  assert.equal(retry.previewUrl, previewUrl)
+  assert.ok(calls.every((c) => c.action.startsWith('GET ')))
+})
 
 test('发布项目和广场只更新一次分支，保留其他项目，重复发布只读', async () => {
   remote.pages = site

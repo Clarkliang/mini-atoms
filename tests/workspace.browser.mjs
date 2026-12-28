@@ -8,7 +8,7 @@ import test from 'node:test'
 const { chromium } = createRequire(import.meta.url)('playwright')
 const origin = 'http://127.0.0.1:9956'
 const modules = new Map()
-for (const name of ['workspace', 'preview', 'project-store']) {
+for (const name of ['workspace', 'preview', 'project-store', 'app-runtime', 'react.generated']) {
   const source = await readFile(new URL('../src/lib/' + name + '.ts', import.meta.url), 'utf8')
   modules.set('/' + name, stripTypeScriptTypes(source))
 }
@@ -456,6 +456,124 @@ test('命名、改名、重载历史版本、跨窗口删除和旧数据兼容',
       other: 1,
       ids: ['legacy'],
     })
+  } finally {
+    await browser.close()
+  }
+})
+
+test('旧 React 源码按需加载，修改样式、保存、重载和再次导入均保留运行环境', async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+  try {
+    const page = await openTab(await browser.newContext())
+    page.setDefaultTimeout(4000)
+    await restore(page)
+    const app = {
+      html: '<div id="app"><h1>计数器</h1></div>',
+      css: '',
+      js: `const h = React.createElement
+        function App() {
+          const [n, set] = React.useState(0)
+          return h('button', {onClick: () => set(n+1)}, n)
+        }
+        ReactDOM.createRoot(document.getElementById('app')).render(h(App))`,
+    }
+    const first = await step(
+      page,
+      async (files) => {
+        const { parseSource } = await import('/workspace')
+        const v = await w.run(async () => parseSource(JSON.stringify({ format: 'mini-atoms/1', files })))
+        return v.files.runtime
+      },
+      app,
+    )
+    assert.equal(first, 'react')
+    const btn = page.frameLocator('iframe').getByRole('button')
+    await btn.click()
+    assert.equal(await btn.innerText(), '1')
+    const exported = await step(page, async () => {
+      const { exportSource, parseSource } = await import('/workspace')
+      await w.run(async () => action({ css: 'button {color: red}' }))
+      const text = await exportSource(w.current.files).text()
+      if (parseSource(text).runtime !== 'react') throw Error('运行环境丢失')
+      return JSON.parse(text)
+    })
+    assert.deepEqual(exported, {
+      format: 'mini-atoms/1',
+      runtime: 'react',
+      files: { ...app, css: 'button {color: red}' },
+    })
+    await step(page, () => w.dispose())
+    await restore(page)
+    assert.equal(await step(page, () => w.current.files.runtime), 'react')
+    await btn.click()
+    assert.equal(await btn.innerText(), '1')
+    assert.equal(await page.evaluate(() => typeof window.React), 'undefined')
+    const rejected = await step(page, async () => {
+      const { parseSource } = await import('/workspace')
+      try {
+        parseSource(JSON.stringify({ format: 'mini-atoms/1', runtime: 'url', files: w.current.files }))
+        return false
+      } catch {
+        return true
+      }
+    })
+    assert.equal(rejected, true)
+  } finally {
+    await browser.close()
+  }
+})
+
+test('待办表单允许本地 submit 和行内编辑，原生模态框和真实外发仍被限制', async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+  try {
+    const page = await openTab(await browser.newContext())
+    page.setDefaultTimeout(4000)
+    const outside = []
+    page.on('request', (r) => {
+      if (!r.url().startsWith(origin + '/')) outside.push(r.url())
+    })
+    await restore(page)
+    const text = await readFile(new URL('../examples/todo.json', import.meta.url), 'utf8')
+    await step(
+      page,
+      async (data) => {
+        const { parseSource } = await import('/workspace')
+        await w.run(async () => parseSource(data))
+      },
+      text,
+    )
+    assert.equal(await page.locator('iframe').getAttribute('sandbox'), 'allow-scripts allow-forms')
+    const f = page.frameLocator('iframe')
+    const input = f.locator('#taskInput')
+    await input.fill('复习')
+    await f.locator('#taskForm button').click()
+    await input.fill('面试')
+    await input.press('Enter')
+    assert.equal(await f.locator('#totalCount').innerText(), '4')
+    const row = f.locator('.task-item').first()
+    await row.locator('.edit').click()
+    await row.locator('.edit-input').fill('准备面试')
+    await row.locator('.edit-save').click()
+    assert.equal(await row.locator('.task-text').innerText(), '准备面试')
+    await row.locator('.edit').click()
+    await row.locator('.edit-input').press('Escape')
+    assert.equal(await row.locator('.task-text').innerText(), '准备面试')
+    const directive = await input.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const form = document.createElement('form')
+          form.action = 'https://example.invalid/no-submit'
+          form.method = 'post'
+          document.body.append(form)
+          document.addEventListener('securitypolicyviolation', (e) => resolve(e.violatedDirective), {
+            once: true,
+          })
+          form.submit()
+          setTimeout(() => resolve('no event'), 1200)
+        }),
+    )
+    assert.equal(directive, 'form-action')
+    assert.deepEqual(outside, [])
   } finally {
     await browser.close()
   }

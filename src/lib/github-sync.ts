@@ -1,3 +1,4 @@
+import { runtimeMetadata } from './app-runtime.ts'
 import type { Snapshot } from './project-store'
 import { pagesUrl } from './pages-url.ts'
 import { apiFetch } from './api-client.ts'
@@ -58,6 +59,7 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
           body: JSON.stringify({
             projectId,
             baseTree,
+            ...runtimeMetadata(snapshot.files),
             files: { html, css, js },
             confirmedPublicRepo: repo,
             confirmedPagesUrl: previewUrl,

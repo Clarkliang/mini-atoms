@@ -48,3 +48,6 @@ logs/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# 本地打包的沙箱依赖
+/src/lib/react.generated.ts

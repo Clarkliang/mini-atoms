@@ -94,7 +94,9 @@ npm run dev -- --port 3210
 
 在首页的「我的项目」中可以重新打开、重命名或删除项目。刷新工作台会恢复最近保存的版本。项目历史只保存在当前浏览器，换设备或清理站点数据前，请先选中需要的版本，点击「导出」。
 
-导出的 JSON 只包含**当前版本的三份源码**。在默认首页点击「导入源码」，或在实时模式点击输入框旁的「＋」。核对内容后选择「信任并运行」，工作台会创建新项目，原项目的历史保持不变。
+导出的 JSON 包含**当前版本的三份源码**，React 项目还会标注运行环境。在默认首页点击「导入源码」，或在实时模式点击输入框旁的「＋」。核对内容后选择「信任并运行」，工作台会创建新项目，原项目的历史保持不变。
+
+可以下载[待办清单示例](examples/todo.json)并导入，试试点击按钮或按回车添加任务，再点铅笔行内编辑。若旧项目依赖浏览器原生弹窗，请导入新版示例，或让 Alex 把编辑改为带保存和取消的行内输入框。
 
 <details>
 <summary>查看导入确认和项目列表</summary>
@@ -163,7 +165,9 @@ Mini Atoms 由**浏览器工作台、Render API 和静态应用站点**组成。
 
 ### 技术选型与取舍
 
-工作台本身使用 React，生成目标则限定为 **HTML、CSS 和 JavaScript 三个文件**。这样每次修改后都能直接预览，成品也可以独立托管。代价是当前生成的应用无法安装 npm 依赖或运行自定义后端。
+生成的应用可以使用**原生 JavaScript 或 React 19**，源码都保留为 HTML、CSS 和 JavaScript 三个文件。需要 React 时，在需求里写明「请用 React 生成」。应用可使用 `React.createElement`、Hooks 和 `ReactDOM.createRoot`，暂不支持 JSX、任意 npm 依赖或自定义后端。
+
+`npm ci` 会运行[打包脚本](scripts/build-react.mjs)，从锁定版本的 React 和 React DOM 生成本地运行库。预览时仅 React 项目加载这段代码，发布时将其嵌入静态入口。运行库无需访问 CDN，也不会随源码反复传给模型。
 
 | 选型 | 解决的问题 | 取舍 |
 | --- | --- | --- |
@@ -182,7 +186,7 @@ Mini Atoms 由**浏览器工作台、Render API 和静态应用站点**组成。
 ![实时生成时序。工作台提交需求、源码与可选诊断。Render 鉴权并调用模型，校验一次 write_files 工具调用后将文件变更返回工作台。](docs/platform/agent-sequence.svg)
 
 1. **组装上下文。** 工作台发送本轮需求 `goal`、所选版本的完整源码 `files` 和可选诊断 `diagnostic`。首次生成没有旧版源码。后续修改以选定版本为准，无需重放整段聊天。
-2. **约束模型输出。** 后端验证生成访问码，加入系统指令，再通过 OpenAI Chat Completions 调用模型。每次请求只接受一次 `write_files` 工具调用，参数包括变更摘要和文件列表。首版必须包含三个文件，后续只返回有改动文件的完整内容。
+2. **约束模型输出。** 后端验证生成访问码，加入系统指令，再通过 OpenAI Chat Completions 调用模型。每次请求只接受一次 `write_files` 工具调用，参数包括运行环境 `runtime`、变更摘要和文件列表。首版必须包含三个文件，后续只返回有改动文件的完整内容。只改样式时沿用现有运行环境。旧版源码未标注环境时，工作台会识别常见的 React 全局 API 调用。
 3. **校验并合并。** 服务端和工作台检查文件名、重复项和长度，单个文件最多 40,000 个字符。例如模型只返回 `css` 时，工作台沿用原 HTML 和 JavaScript，避免重写无关文件。
 
 #### 2. 先试运行，再切换预览
@@ -201,7 +205,7 @@ Mini Atoms 由**浏览器工作台、Render API 和静态应用站点**组成。
 <details>
 <summary>预览权限与取消机制</summary>
 
-工作台通过 `srcdoc` 构造预览页，沙箱只授予 `allow-scripts`。公开页面额外允许表单事件。两者均不授予 `allow-same-origin`。接收预览消息时，工作台校验消息来源窗口、`origin` 和本次预览的随机标识。
+工作台预览和公开页面都使用 `srcdoc` 和 `sandbox="allow-scripts allow-forms"`，允许本地表单触发 `submit`，同时用 CSP 的 `form-action 'none'` 阻止表单向外提交。两者均不授予同源访问或原生弹窗权限。编辑和确认应使用行内控件或页面内的 `<dialog>`。接收预览消息时，工作台校验消息来源窗口、`origin` 和本次预览的随机标识。
 
 工作台与广场都位于 `clarkliang.github.io`，路径不同仍属于同一来源。沙箱能限制应用脚本的访问权限，但无法为每个应用分配独立的 CPU 或内存。请只导入和发布可信代码。
 
@@ -235,7 +239,7 @@ Mini Atoms 由**浏览器工作台、Render API 和静态应用站点**组成。
 | 交付内容 | 部署位置 | 如何更新 |
 | --- | --- | --- |
 | [工作台](https://clarkliang.github.io/mini-atoms/) | `mini-atoms` 的 GitHub Pages | `main` 更新后，[GitHub Actions](.github/workflows/ci.yml) 先执行测试，再运行 `npm run build:pages`，只发布 `out/` |
-| 生成与发布 API | Render 上的 Node.js Web Service | [render.yaml](render.yaml) 配置 `npm test` 和 `npm run start:api`，默认关闭自动部署，后端变更需手动发布 |
+| 生成与发布 API | Render 上的 Node.js Web Service | [render.yaml](render.yaml) 使用 `npm ci --include=dev && npm test` 安装依赖、打包运行库并测试，使用 `npm run start:api` 启动。已有服务升级时需核对构建命令 |
 | [应用广场](https://clarkliang.github.io/mini-atoms-projects/)及成品 | `mini-atoms-projects` 的 GitHub Pages | 从 `gh-pages` 根目录发布。根路径展示广场，`/<projectId>/` 打开单个应用 |
 
 前端构建时通过 `ATOMS_API_ORIGIN` 指定公开的 API 地址。后端通过 `ATOMS_WEB_ORIGIN` 限定浏览器跨域来源，生成和发布分别鉴权。OpenAI 密钥与 GitHub 令牌只保存在服务端。

@@ -1,13 +1,21 @@
-import { mountPreview, type AppFiles } from './preview'
+import { mountPreview } from './preview'
+import {
+  resolveRuntime,
+  serializeSource,
+  type AppFiles,
+  type AppRuntime,
+  type AppSource,
+} from './app-runtime.ts'
 import { readHistory, saveSnapshot, type Snapshot } from './project-store'
 
 export type Change = {
+  runtime?: AppRuntime
   mode: Snapshot['mode']
   summary: string
   files: { name: keyof AppFiles; content: string }[]
 }
 type RequestStep = (context: {
-  files: AppFiles | null
+  files: AppSource | null
   diagnostic?: string
   signal: AbortSignal
 }) => Promise<Change>
@@ -18,8 +26,8 @@ export type RunOptions = {
 }
 const names = ['html', 'css', 'js'] as const
 
-function merge(base: AppFiles | null, change: Change): AppFiles {
-  const result = { html: '', css: '', js: '', ...base }
+function merge(base: AppSource | null, change: Change): AppSource {
+  const result: AppSource = { html: '', css: '', js: '', ...base }
   const seen = new Set<string>()
   if (!Array.isArray(change.files) || !change.files.length || typeof change.summary !== 'string')
     throw new TypeError('缺少文件或变更摘要')
@@ -30,13 +38,15 @@ function merge(base: AppFiles | null, change: Change): AppFiles {
     result[name] = content
   }
   if ((!base && seen.size !== 3) || !result.html.trim()) throw new TypeError('缺少页面内容')
+  const runtime = resolveRuntime(result.js, change.runtime ?? base?.runtime)
+  if (runtime === 'react') result.runtime = runtime
+  else delete result.runtime
   return result
 }
 
 // JSON 只包含这一份源码。解析不执行，调用者应先展示来源和摘要，让用户确认后再运行。
-export function exportSource(files: AppFiles) {
-  const { html, css, js } = files
-  return new Blob([JSON.stringify({ format: 'mini-atoms/1', files: { html, css, js } }, null, 2)], {
+export function exportSource(files: AppSource) {
+  return new Blob([serializeSource(files)], {
     type: 'application/json',
   })
 }
@@ -46,6 +56,7 @@ export function parseSource(text: string): Change {
   if (data?.format !== 'mini-atoms/1' || !data.files) throw new TypeError('不支持的源码格式')
   const change: Change = {
     mode: 'import',
+    runtime: resolveRuntime(data.files.js, data.runtime),
     summary: '导入源码',
     files: names.map((name) => ({ name, content: data.files[name] })),
   }
@@ -57,7 +68,7 @@ class StartupError extends Error {}
 type Candidate = { show(): void; dispose(): void }
 
 // 同一时刻最多两个实际渲染的预览。通过检查后只切换可见性，不搬移 iframe。
-function stage(layer: HTMLElement, files: AppFiles, signal: AbortSignal, report: (msg: string) => void) {
+function stage(layer: HTMLElement, files: AppSource, signal: AbortSignal, report: (msg: string) => void) {
   signal.throwIfAborted()
   return new Promise<Candidate>((resolve, reject) => {
     const slot = document.createElement('div')
@@ -116,7 +127,7 @@ export function createWorkspace(
   let job: AbortController | undefined
   let saving = false
   let closed = false
-  let unsaved: AppFiles | null = null
+  let unsaved: AppSource | null = null
 
   async function exclusive<T>(fn: (signal: AbortSignal) => Promise<T>) {
     if (closed || job) throw new Error('工作台已关闭或有任务在执行')
@@ -200,7 +211,7 @@ export function createWorkspace(
         if (unsaved) throw new Error('有未保存的草稿。请先导出需要的源码，再确认丢弃草稿。')
         if (revision && !selected) throw new Error('请先选择一个可预览的历史版本。')
         const parentId = selected?.id ?? null
-        let files: AppFiles | null = selected?.files ?? null
+        let files: AppSource | null = selected?.files ?? null
         let diagnostic: string | undefined
         for (let attempt = 0; attempt < 2; attempt++) {
           const change = await request({ files: structuredClone(files), diagnostic, signal })

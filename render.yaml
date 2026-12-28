@@ -6,8 +6,8 @@ services:
     region: singapore
     branch: main
     autoDeployTrigger: "off"
-    # The API uses only Node built-ins and the same handlers as the local Next.js app.
-    buildCommand: npm test
+    # postinstall bundles the pinned React runtime for offline publication.
+    buildCommand: npm ci --include=dev && npm test
     startCommand: npm run start:api
     healthCheckPath: /api/capabilities
     envVars:

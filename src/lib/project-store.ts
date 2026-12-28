@@ -1,4 +1,4 @@
-import type { AppFiles } from './preview'
+import { runtimeMetadata, type AppSource } from './app-runtime.ts'
 
 const modes = ['sample', 'live', 'import', 'replay'] as const
 
@@ -9,7 +9,7 @@ export type Snapshot = {
   number: number
   createdAt: number
   summary: string
-  files: AppFiles
+  files: AppSource
   mode: (typeof modes)[number]
 }
 
@@ -136,7 +136,7 @@ export async function saveSnapshot(input: {
   title?: string
   expectedRevision: number
   parentId: string | null
-  files: AppFiles
+  files: AppSource
   summary: string
   mode: Snapshot['mode']
 }): Promise<Snapshot> {
@@ -154,6 +154,7 @@ export async function saveSnapshot(input: {
   ) {
     throw new TypeError('无效的项目版本')
   }
+  const metadata = runtimeMetadata(input.files)
   const id = crypto.randomUUID()
   const initialTitle = normalizeTitle(input.title ?? '') || defaultTitle
   return transact('readwrite', (tx, abort) => {
@@ -167,7 +168,16 @@ export async function saveSnapshot(input: {
       const write = () => {
         const number = expectedRevision + 1
         const createdAt = Date.now()
-        snapshot = { id, projectId, parentId, number, createdAt, summary, mode, files: { html, css, js } }
+        snapshot = {
+          id,
+          projectId,
+          parentId,
+          number,
+          createdAt,
+          summary,
+          mode,
+          files: { html, css, js, ...metadata },
+        }
         versions.add(snapshot)
         const title = project ? withTitle(project).title : initialTitle
         projects.put({ id: projectId, title, headId: id, revision: number, updatedAt: createdAt })

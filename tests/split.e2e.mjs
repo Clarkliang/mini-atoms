@@ -11,7 +11,7 @@ import { createApiServer } from '../src/server/api.ts'
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp' }
 const fake = () => randomBytes(24).toString('hex')
 
-test('Pages 子路径和独立 API：断线重连、保留预览、跨域生成与发布鉴权', { timeout: 60000 }, async (t) => {
+test('Pages 子路径和独立 API：断线重连、保留预览、跨域生成 React 应用与发布鉴权', { timeout: 60000 }, async (t) => {
   const web = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname
     const file = path.slice('/mini-atoms/'.length) || 'index.html'
@@ -41,8 +41,15 @@ test('Pages 子路径和独立 API：断线重连、保留预览、跨域生成�
   t.mock.method(globalThis, 'fetch', async (target) => {
     assert.equal(target, 'https://api.openai.com/v1/chat/completions')
     calls++
-    const files = [{ name: 'html', content: '<h1>跨域生成成功</h1>' }, { name: 'css', content: '' }, { name: 'js', content: '' }]
-    const fn = { name: 'write_files', arguments: JSON.stringify({ summary: '完成', files }) }
+    const files = [
+      { name: 'html', content: '<div id="app"></div>' },
+      { name: 'css', content: '' },
+      {
+        name: 'js',
+        content: 'ReactDOM.createRoot(document.getElementById("app")).render(React.createElement("h1", null, "跨域生成成功"))',
+      },
+    ]
+    const fn = { name: 'write_files', arguments: JSON.stringify({ runtime: 'react', summary: '完成', files }) }
     return Response.json({ choices: [{ message: { tool_calls: [{ function: fn }] } }] })
   })
   const page = await browser.newPage()
@@ -79,7 +86,7 @@ test('Pages 子路径和独立 API：断线重连、保留预览、跨域生成�
   await page.getByRole('alert').filter({ hasText: 'ATOMS_SYNC_CODE' }).waitFor()
   await btn('取消').click()
   await btn('返回首页').click()
-  await page.getByLabel('描述应用').fill('生成标题')
+  await page.getByLabel('描述应用').fill('用 React 生成标题')
   await btn('生成应用').click()
   await page.getByPlaceholder('输入 DEMO_ACCESS_CODE').fill(access)
   await btn('确认并生成').click()

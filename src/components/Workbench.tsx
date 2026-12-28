@@ -125,7 +125,11 @@ function Version({
       {goal && <div className="userMsg">{goal}</div>}
       <div className="author">
         <Alex />
-        Alex <small>{typeLabel[version.mode]}</small>
+        Alex{' '}
+        <small>
+          {typeLabel[version.mode]}
+          {version.files.runtime === 'react' && ' · React 19'}
+        </small>
         <time>
           {new Date(version.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
         </time>
