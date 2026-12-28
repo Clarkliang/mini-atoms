@@ -46,6 +46,7 @@ export function unpackPublished(html: string, expectedId?: string) {
   const split = frame.indexOf('</head><body>')
   const head = frame.slice(0, split)
   const css = head.match(/<link rel="stylesheet" href="data:text\/css;charset=utf-8;base64,([\w+/=]*)">/)
+  // 标有 data-mini-atoms 的沙箱脚本不属于源码，也不参与 React 运行库计数。
   const scripts = [
     ...head.matchAll(/<script defer src="data:text\/javascript;charset=utf-8;base64,([\w+/=]*)"><\/script>/g),
   ]

@@ -23,7 +23,9 @@ const app = {
 test('从已发布的原生和 React 页面还原源码，不导入框架，不执行网页脚本', () => {
   for (const source of [app, { ...app, css: '', js: '' }, { ...app, runtime: 'react' }]) {
     const page = pagesDocument(id, source)
-    for (const html of [page, page.replace('connect-src https:; ', '')]) {
+    const legacy = page.replace(/&lt;script data-mini-atoms=.*?&lt;\/script&gt;\n/, '')
+    assert.notEqual(legacy, page)
+    for (const html of [page, legacy, legacy.replace('connect-src https:; ', '')]) {
       assert.deepEqual(unpackPublished(html, id), { title: '天气 🌧', source: serializeSource(source) })
     }
   }

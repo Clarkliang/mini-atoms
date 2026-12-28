@@ -1,4 +1,5 @@
 import { mountPreview } from './preview'
+import { previewStorage } from './project-storage.ts'
 import {
   resolveRuntime,
   serializeSource,
@@ -68,8 +69,19 @@ class StartupError extends Error {}
 type Candidate = { show(): void; dispose(): void }
 
 // 同一时刻最多两个实际渲染的预览。通过检查后只切换可见性，不搬移 iframe。
-function stage(layer: HTMLElement, files: AppSource, signal: AbortSignal, report: (msg: string) => void) {
+async function stage(
+  layer: HTMLElement,
+  projectId: string,
+  files: AppSource,
+  signal: AbortSignal,
+  report: (msg: string) => void,
+) {
   signal.throwIfAborted()
+  const storage = await previewStorage(projectId)
+  if (signal.aborted) {
+    storage.close()
+    signal.throwIfAborted()
+  }
   return new Promise<Candidate>((resolve, reject) => {
     const slot = document.createElement('div')
     slot.style.cssText = 'position:absolute;inset:0;opacity:0;pointer-events:none'
@@ -79,32 +91,39 @@ function stage(layer: HTMLElement, files: AppSource, signal: AbortSignal, report
     function dispose() {
       signal.removeEventListener('abort', cancel)
       unmount()
+      storage.close()
       slot.remove()
     }
     function cancel() {
       dispose()
       reject(signal.reason)
     }
-    const unmount = mountPreview(slot, files, (event) => {
-      if (event.type === 'ready') {
-        started = true
-        signal.removeEventListener('abort', cancel)
-        resolve({
-          dispose,
-          show() {
-            slot.style.opacity = '1'
-            slot.style.pointerEvents = 'auto'
-            slot.inert = false
-          },
-        })
-      } else if (started) {
-        // 交互错误只提醒，由用户决定是否修复。不要自动执行或调用付费服务。
-        report(event.message)
-      } else {
-        dispose()
-        reject(event.type === 'error' ? new StartupError(event.message) : new Error(event.message))
-      }
-    })
+    const unmount = mountPreview(
+      slot,
+      files,
+      (event) => {
+        if (event.type === 'ready') {
+          started = true
+          signal.removeEventListener('abort', cancel)
+          resolve({
+            dispose,
+            show() {
+              storage.activate()
+              slot.style.opacity = '1'
+              slot.style.pointerEvents = 'auto'
+              slot.inert = false
+            },
+          })
+        } else if (started) {
+          // 交互错误只提醒，由用户决定是否修复。不要自动执行或调用付费服务。
+          report(event.message)
+        } else {
+          dispose()
+          reject(event.type === 'error' ? new StartupError(event.message) : new Error(event.message))
+        }
+      },
+      storage,
+    )
     signal.addEventListener('abort', cancel, { once: true })
   })
 }
@@ -179,7 +198,7 @@ export function createWorkspace(
         versions = data.versions
         const head = data.versions.find((v) => v.id === data.project?.headId)
         if (data.project && !head) throw new Error('缺少项目的当前版本')
-        const next = head ? await stage(layer, head.files, signal, onRuntimeError) : null
+        const next = head ? await stage(layer, projectId, head.files, signal, onRuntimeError) : null
         if (signal.aborted) {
           next?.dispose()
           signal.throwIfAborted()
@@ -195,7 +214,7 @@ export function createWorkspace(
         const version = versions.find((v) => v.id === id)
         if (!version) throw new Error('版本不存在')
         if (selected?.id === id) return structuredClone(version)
-        const next = await stage(layer, version.files, signal, onRuntimeError)
+        const next = await stage(layer, projectId, version.files, signal, onRuntimeError)
         return display(next, version, signal)
       }),
     // 只重启当前预览，回看旧版本时也不切回最新的 head。
@@ -203,7 +222,7 @@ export function createWorkspace(
       exclusive(async (signal) => {
         const version = selected
         if (!version) return null
-        const next = await stage(layer, version.files, signal, onRuntimeError)
+        const next = await stage(layer, projectId, version.files, signal, onRuntimeError)
         return display(next, version, signal)
       }),
     run: (request: RequestStep, options: RunOptions = {}) =>
@@ -220,7 +239,7 @@ export function createWorkspace(
           options.onStage?.('checking')
           let next: Candidate
           try {
-            next = await stage(layer, draft, signal, onRuntimeError)
+            next = await stage(layer, projectId, draft, signal, onRuntimeError)
           } catch (error) {
             if (attempt === 0 && options.repair && change.mode === 'live' && error instanceof StartupError) {
               signal.throwIfAborted()

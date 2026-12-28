@@ -1,4 +1,5 @@
 import { runtimeMetadata, type AppSource } from './app-runtime.ts'
+import { removePreviewStorage } from './project-storage.ts'
 
 const modes = ['sample', 'live', 'import', 'replay'] as const
 
@@ -112,7 +113,7 @@ export async function renameProject(projectId: string, title: string): Promise<v
 /** 传入列表显示的 revision 可避免误删另一窗口刚保存的版本。 */
 export async function deleteProject(projectId: string, expectedRevision?: number): Promise<void> {
   if (typeof projectId !== 'string' || !projectId.trim()) throw new TypeError('项目 ID 无效')
-  return transact('readwrite', (tx, abort) => {
+  await transact('readwrite', (tx, abort) => {
     const projects = tx.objectStore('projects')
     const versions = tx.objectStore('versions')
     const current = projects.get(projectId)
@@ -129,6 +130,7 @@ export async function deleteProject(projectId: string, expectedRevision?: number
     }
     return () => {}
   })
+  await removePreviewStorage(projectId)
 }
 
 export async function saveSnapshot(input: {

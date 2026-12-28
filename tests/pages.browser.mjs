@@ -3,15 +3,18 @@ import test from 'node:test'
 import { chromium } from 'playwright'
 import { pagesDocument, sourceDocument } from '../src/lib/pages-document.ts'
 
-test('Pages 子目录独立运行中文应用，沙箱隔离宿主页并保留样式和表单交互', async () => {
+test('Pages 沙箱独立持久化表单内容，刷新保留数据且隔离宿主和其他应用', async () => {
   const url = 'https://example.invalid/mini-atoms-projects/Trip_2/'
   const body = pagesDocument('Trip_2', {
     html: '<h1>旅行计划</h1><form><input><button>添加</button></form><output></output>',
     css: 'output { color: rgb(12, 34, 56) }',
     js: `document.addEventListener('DOMContentLoaded', () => {
+      const output = document.querySelector('output')
+      output.textContent = localStorage.getItem('trip') ?? '空'
       document.forms[0].onsubmit = (event) => {
         event.preventDefault()
-        document.querySelector('output').textContent = document.querySelector('input').value + ' · </script></iframe>'
+        localStorage.setItem('trip', document.querySelector('input').value)
+        output.textContent = localStorage.getItem('trip') + ' · </script></iframe>'
       }
     })`,
   })
@@ -19,19 +22,30 @@ test('Pages 子目录独立运行中文应用，沙箱隔离宿主页并保留�
   try {
     const page = await browser.newPage()
     page.setDefaultTimeout(5000)
-    await page.route('**/*', (route) =>
-      route.request().url() === url ? route.fulfill({ contentType: 'text/html', body }) : route.abort(),
-    )
+    const other = url.replace('Trip_2', 'Trip_3')
+    await page.route('**/*', (route) => {
+      if (route.request().url() === url) return route.fulfill({ contentType: 'text/html', body })
+      if (route.request().url() === other)
+        return route.fulfill({ contentType: 'text/html', body: body.replaceAll('Trip_2', 'Trip_3') })
+      return route.abort()
+    })
     await page.goto(url)
     assert.equal(await page.title(), '旅行计划')
     assert.equal(await page.locator('iframe').evaluate((frame) => frame.contentDocument === null), true)
     const frame = page.frameLocator('iframe')
+    await page.evaluate(() => localStorage.setItem('trip', '宿主页'))
+    assert.equal(await frame.locator('output').textContent(), '空')
     await frame.locator('input').fill('杭州')
     await frame.getByRole('button', { name: '添加' }).click()
     const result = frame.locator('output')
     assert.equal(await result.textContent(), '杭州 · </script></iframe>')
     assert.equal(await result.evaluate((el) => getComputedStyle(el).color), 'rgb(12, 34, 56)')
+    assert.equal(await page.evaluate(() => localStorage.getItem('trip')), '宿主页')
+    await page.reload()
+    assert.equal(await result.textContent(), '杭州')
     assert.equal(page.url(), url)
+    await page.goto(other)
+    assert.equal(await result.textContent(), '空')
   } finally {
     await browser.close()
   }

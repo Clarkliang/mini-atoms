@@ -1,9 +1,11 @@
 /** 浏览器端预览。html 只写 body 内容，事件绑定放在 js 中。 */
 import { resolveRuntime, type AppSource } from './app-runtime.ts'
+import { sandboxStorage } from './sandbox-storage.ts'
+import type { previewStorage } from './project-storage.ts'
 export type { AppFiles } from './app-runtime.ts'
 export type PreviewEvent = { type: 'ready' } | { type: 'error' | 'timeout'; message: string }
 
-function buildDocument(files: AppSource, id: string, library: string) {
+function buildDocument(files: AppSource, id: string, library: string, initial: string | null) {
   const nonce = crypto.getRandomValues(new Uint32Array(4)).join('-')
   const policy = [
     "default-src 'none'",
@@ -16,7 +18,7 @@ function buildDocument(files: AppSource, id: string, library: string) {
   ].join('; ')
   const target = location.origin === 'null' ? '*' : location.origin
   // 防止生成代码中的 </script> 等片段提前结束宿主脚本。
-  const payload = JSON.stringify({ files, id, target, library }).replace(/</g, '\\u003c')
+  const payload = JSON.stringify({ files, id, target, library, initial }).replace(/</g, '\\u003c')
   return `<!doctype html>
 <html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${policy}">
@@ -26,7 +28,7 @@ function buildDocument(files: AppSource, id: string, library: string) {
   const bootstrap = document.currentScript;
   const nonce = bootstrap.nonce;
   bootstrap.remove();
-  const { files, id, target, library } = ${payload};
+  const { files, id, target, library, initial } = ${payload};
   const send = (type, message = '') => parent.postMessage({ id, type, message }, target);
   let failed = false;
   function fail(reason) {
@@ -102,6 +104,7 @@ function buildDocument(files: AppSource, id: string, library: string) {
     document.body.append(script);
     script.remove();
   }
+  ${sandboxStorage}(initial, id, target);
   if (library) run(library);
   if (!failed) run(files.js);
 })();
@@ -117,6 +120,7 @@ export function mountPreview(
   host: HTMLElement,
   files: AppSource,
   onEvent: (event: PreviewEvent) => void,
+  storage?: Awaited<ReturnType<typeof previewStorage>>,
 ): () => void {
   const id = crypto.getRandomValues(new Uint32Array(4)).join('-')
   const frame = document.createElement('iframe')
@@ -136,12 +140,18 @@ export function mountPreview(
     if (!frame.contentWindow || event.source !== frame.contentWindow || event.origin !== 'null') return
     const data = event.data
     if (!data || typeof data !== 'object' || data.id !== id) return
-    if (data.type === 'ready' && !ready) {
+    if (data.type === 'storage' && typeof data.message === 'string') {
+      storage?.update(data.message, () => {
+        frame.contentWindow?.postMessage({ id, type: 'storage-error' }, '*')
+      })
+    } else if (data.type === 'ready' && !ready) {
       ready = true
       window.clearTimeout(timer)
       onEvent({ type: 'ready' })
     } else if (data.type === 'error' && typeof data.message === 'string') {
-      stopListening()
+      // 已显示的应用仍可继续操作和保存数据，出错只上报一次。
+      if (reported) return
+      reported = true
       onEvent({ type: 'error', message: data.message.slice(0, 600) })
     }
   }
@@ -149,10 +159,11 @@ export function mountPreview(
   // 冷启动只在宿主加载站点自带的代码块，不从 iframe 访问 CDN。
   // 运行库下载失败不计为生成代码错误，避免无意义的模型重试。
   let timer: number
+  let reported = false
   function start(library: string) {
     if (disposed) return
     window.clearTimeout(timer)
-    frame.srcdoc = buildDocument(files, id, library)
+    frame.srcdoc = buildDocument(files, id, library, storage ? storage.initial : '[]')
     timer = window.setTimeout(() => {
       stopListening()
       onEvent({ type: 'timeout', message: '3 秒内未收到预览启动信号' })

@@ -8,7 +8,16 @@ import test from 'node:test'
 const { chromium } = createRequire(import.meta.url)('playwright')
 const origin = 'http://127.0.0.1:9956'
 const modules = new Map()
-for (const name of ['workspace', 'preview', 'project-store', 'app-runtime', 'react.generated']) {
+const moduleNames = [
+  'workspace',
+  'preview',
+  'project-store',
+  'project-storage',
+  'app-runtime',
+  'sandbox-storage',
+  'react.generated',
+]
+for (const name of moduleNames) {
   const source = await readFile(new URL('../src/lib/' + name + '.ts', import.meta.url), 'utf8')
   modules.set('/' + name, stripTypeScriptTypes(source))
 }
@@ -45,20 +54,24 @@ async function openTab(context) {
   return page
 }
 
-function restore(page) {
-  return step(page, async () => {
-    const { createWorkspace } = await import(location.origin + '/workspace')
-    const host = document.querySelector('main')
-    window.w = createWorkspace(host, 'my-project', () => {})
-    window.action = (files) => ({
-      mode: 'live',
-      tool: 'write_files',
-      summary: '本地测试',
-      files: Object.entries(files).map(([name, content]) => ({ name, content })),
-    })
-    await w.restore()
-    return w.current?.id ?? null
-  })
+function restore(page, projectId = 'my-project') {
+  return step(
+    page,
+    async (id) => {
+      const { createWorkspace } = await import(location.origin + '/workspace')
+      const host = document.querySelector('main')
+      window.w = createWorkspace(host, id, () => {})
+      window.action = (files) => ({
+        mode: 'live',
+        tool: 'write_files',
+        summary: '本地测试',
+        files: Object.entries(files).map(([name, content]) => ({ name, content })),
+      })
+      await w.restore()
+      return w.current?.id ?? null
+    },
+    projectId,
+  )
 }
 
 test('预览切换、取消、修复、分支保存与跨标签冲突', async () => {
@@ -211,6 +224,215 @@ test('预览切换、取消、修复、分支保存与跨标签冲突', async ()
   }
 })
 
+test('预览兼容先保存再渲染的应用，临时存储不会跨沙箱或写入宿主页', async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+  try {
+    const page = await openTab(await browser.newContext())
+    page.setDefaultTimeout(5000)
+    await step(page, async () => {
+      localStorage.setItem('tasks', '宿主页')
+      const { mountPreview } = await import('/preview.ts')
+      const app = {
+        html: '<form><input><button>添加</button></form><output></output>',
+        css: '',
+        js: `const tasks = JSON.parse(localStorage.getItem('tasks') || '[]')
+          const output = document.querySelector('output')
+          output.textContent = tasks.length
+          document.forms[0].onsubmit = event => {
+            event.preventDefault()
+            tasks.push(document.querySelector('input').value)
+            localStorage.setItem('tasks', JSON.stringify(tasks))
+            output.textContent = JSON.parse(localStorage.getItem('tasks')).join(',')
+          }`,
+      }
+      const host = document.querySelector('main')
+      const mount = () => mountPreview(host, app, () => {})
+      const dispose = mount()
+      window.remount = () => {
+        dispose()
+        mount()
+      }
+    })
+    const frame = page.frameLocator('iframe')
+    assert.equal(await frame.locator('output').textContent(), '0')
+    await frame.locator('input').fill('买菜')
+    await frame.locator('button').click()
+    assert.equal(await frame.locator('output').textContent(), '买菜')
+    assert.deepEqual(
+      await frame.locator('output').evaluate(() => {
+        sessionStorage.setItem('tasks', 0)
+        sessionStorage.setItem('other', '')
+        const values = [sessionStorage.getItem('tasks'), sessionStorage.getItem('other'), sessionStorage.key(1)]
+        sessionStorage.removeItem('tasks')
+        values.push(sessionStorage.getItem('tasks'), sessionStorage.length, sessionStorage.key(1))
+        sessionStorage.clear()
+        return [...values, sessionStorage.length, localStorage.getItem('tasks')]
+      }),
+      ['0', '', 'other', null, 1, null, 0, '["买菜"]'],
+    )
+    assert.equal(await step(page, () => localStorage.getItem('tasks')), '宿主页')
+    await step(page, () => window.remount())
+    assert.equal(await frame.locator('output').textContent(), '0')
+  } finally {
+    await browser.close()
+  }
+})
+
+test('待办按项目持久化，刷新和重开后保留状态，候选失败及删除项目时保护其他数据', async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+  try {
+    const page = await openTab(await browser.newContext())
+    page.setDefaultTimeout(5000)
+    await step(page, () => localStorage.setItem('todo-list-v1', '宿主页'))
+    const todo = {
+      html: '<form><input><button>添加</button></form><ul></ul>',
+      css: '',
+      js: `document.addEventListener('DOMContentLoaded', () => {
+        const key = 'todo-list-v1'
+        const tasks = JSON.parse(localStorage.getItem(key) || '[]')
+        function save() {
+          localStorage.setItem(key, JSON.stringify(tasks))
+          render()
+        }
+        function render() {
+          const list = document.querySelector('ul')
+          list.replaceChildren()
+          tasks.forEach((task, index) => {
+            const row = document.createElement('li')
+            row.innerHTML = '<input type="checkbox"><span></span><button>删除</button>'
+            row.querySelector('span').textContent = task.text
+            const box = row.querySelector('input')
+            box.checked = task.done
+            box.onchange = () => { task.done = box.checked; save() }
+            row.querySelector('button').onclick = () => { tasks.splice(index, 1); save() }
+            list.append(row)
+          })
+        }
+        document.forms[0].onsubmit = event => {
+          event.preventDefault()
+          tasks.push({ id: String(Date.now()), text: document.querySelector('form input').value, done: false })
+          save()
+        }
+        render()
+      })`,
+    }
+    const create = () => step(page, (files) => w.run(async () => action(files)), todo)
+    const frame = page.frameLocator('iframe')
+    const rows = frame.locator('li')
+    const state = () =>
+      rows.evaluateAll((list) =>
+        list.map((row) => [row.querySelector('span').textContent, row.querySelector('input').checked]),
+      )
+    const add = async (text) => {
+      await frame.locator('form input').fill(text)
+      await frame.locator('form button').click()
+    }
+    await restore(page)
+    const snapshot = await create()
+    assert.deepEqual(await state(), [])
+    const text = '测试 A </script> & "符号"'
+    await add(text)
+    await add('测试 B')
+    await rows.first().locator('input').click()
+    await step(page, () => w.reload())
+    assert.deepEqual(await state(), [
+      [text, true],
+      ['测试 B', false],
+    ])
+    await rows.last().locator('button').click()
+    await step(page, () => w.dispose())
+
+    // 同一浏览器内，另一项目即使使用相同的应用源码和键，也只能看到自己的任务。
+    await restore(page, 'other-project')
+    await create()
+    assert.deepEqual(await state(), [])
+    await add('项目二')
+    await step(page, () => w.dispose())
+    await page.reload()
+    assert.equal(await restore(page), snapshot.id)
+    assert.deepEqual(await state(), [[text, true]])
+
+    await assert.rejects(
+      step(page, () => w.run(async () => action({ js: 'localStorage.clear(); throw Error("bad draft")' }))),
+      /bad draft/,
+    )
+    await step(page, () => w.reload())
+    assert.deepEqual(await state(), [[text, true]])
+    assert.equal(await step(page, () => localStorage.getItem('todo-list-v1')), '宿主页')
+    await step(page, async () => {
+      w.dispose()
+      const { deleteProject } = await import('/project-store')
+      await deleteProject('my-project', 1)
+    })
+    assert.equal(await restore(page), null)
+    await create()
+    assert.deepEqual(await state(), [])
+    await step(page, () => w.dispose())
+    await restore(page, 'other-project')
+    assert.deepEqual(await state(), [['项目二', false]])
+  } finally {
+    await browser.close()
+  }
+})
+
+test('宿主页禁用 localStorage 时仍能保存项目数据，超限时提示并保留上次有效值', async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+  try {
+    const page = await openTab(await browser.newContext())
+    page.setDefaultTimeout(5000)
+    await step(page, () => {
+      Object.defineProperty(window, 'localStorage', {
+        get() {
+          throw new DOMException('宿主页禁用 Web Storage', 'SecurityError')
+        },
+      })
+    })
+    await restore(page)
+    await step(page, () =>
+      w.run(async () =>
+        action({
+          html: '<button>保存</button><button>超限</button><output></output><p role="alert"></p>',
+          css: '',
+          js: `const [save, overflow] = document.querySelectorAll('button')
+            window.addEventListener('mini-atoms-storage-error', () => {
+              document.querySelector('[role="alert"]').textContent = '保存失败'
+            })
+            function render() {
+              document.querySelector('output').textContent = localStorage.getItem('k')?.length ?? 0
+            }
+            save.onclick = () => { localStorage.setItem('k', 'x'.repeat(262144)); render() }
+            overflow.onclick = () => { localStorage.setItem('k', 'x'.repeat(1048577)); render() }
+            render()`,
+        }),
+      ),
+    )
+    const frame = page.frameLocator('iframe')
+    const output = frame.locator('output')
+    assert.equal(await output.textContent(), '0')
+    await frame.getByRole('button', { name: '保存' }).click()
+    await step(page, () => w.reload())
+    assert.equal(await output.textContent(), '262144')
+    assert.equal(await frame.locator('[role="alert"]').textContent(), '')
+    await frame.getByRole('button', { name: '超限' }).click()
+    await frame.getByText('保存失败', { exact: true }).waitFor()
+    assert.equal(await output.textContent(), '1048577')
+    // 超限后沙箱仍可读写，未保存的内容不能替换上次成功提交的数据。
+    assert.equal(
+      await output.evaluate(() => {
+        localStorage.setItem('extra', '仅内存')
+        return localStorage.getItem('extra')
+      }),
+      '仅内存',
+    )
+    await step(page, () => w.reload())
+    assert.equal(await output.textContent(), '262144')
+    assert.equal(await output.evaluate(() => localStorage.getItem('k') === 'x'.repeat(262144)), true)
+    assert.equal(await output.evaluate(() => localStorage.getItem('extra')), null)
+  } finally {
+    await browser.close()
+  }
+})
+
 test('隔离宿主页、允许 HTTPS API、阻止 HTTP 和外链资源、处理错误与超时', async () => {
   const browser = await chromium.launch({
     headless: true,
@@ -236,7 +458,7 @@ test('隔离宿主页、允许 HTTPS API、阻止 HTTP 和外链资源、处理�
           css: 'button{color:rgb(1,2,3)}',
           js: `const blocked = [];
           try { parent.document.title } catch { blocked.push('DOM') }
-          try { localStorage.length } catch { blocked.push('storage') }
+          try { parent.localStorage.length } catch { blocked.push('storage') }
           try { indexedDB.open('forbidden') } catch { blocked.push('idb') }
           const b = document.querySelector('button');
           b.onclick = () => {
@@ -567,7 +789,7 @@ test('待办表单允许本地 submit 和行内编辑，原生模态框和真实
     await f.locator('#taskForm button').click()
     await input.fill('面试')
     await input.press('Enter')
-    assert.equal(await f.locator('#totalCount').innerText(), '4')
+    assert.equal(await f.locator('#totalCount').innerText(), '2')
     const row = f.locator('.task-item').first()
     await row.locator('.edit').click()
     await row.locator('.edit-input').fill('准备面试')
@@ -576,6 +798,12 @@ test('待办表单允许本地 submit 和行内编辑，原生模态框和真实
     await row.locator('.edit').click()
     await row.locator('.edit-input').press('Escape')
     assert.equal(await row.locator('.task-text').innerText(), '准备面试')
+    await row.locator('.task-check').check()
+    await f.locator('.task-item').last().locator('.delete').click()
+    await step(page, () => w.reload())
+    assert.equal(await f.locator('#totalCount').innerText(), '1')
+    assert.equal(await row.locator('.task-text').innerText(), '准备面试')
+    assert.equal(await row.locator('.task-check').isChecked(), true)
     const directive = await input.evaluate(
       () =>
         new Promise((resolve) => {

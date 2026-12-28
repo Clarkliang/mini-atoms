@@ -151,7 +151,7 @@ export function ProjectList({ open, close }: Close & { open: (item: Project) => 
                 }}
               >
                 {edit.action === 'delete' ? (
-                  <span>删除「{p.title}」和全部本地版本？此操作无法恢复。</span>
+                  <span>删除「{p.title}」的全部本地版本和预览数据？此操作无法恢复。</span>
                 ) : (
                   <input
                     aria-label="项目名称"

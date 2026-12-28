@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { POST } from '../src/app/api/github/sync/route.ts'
 import { createGitHubSync } from '../src/lib/github-sync.ts'
 import { pagesDocument } from '../src/lib/pages-document.ts'
+import { publishedStorage } from '../src/lib/sandbox-storage.ts'
 import { galleryEntry, galleryDocument, readGallery } from '../src/lib/pages-gallery.ts'
 
 // 在独立进程里模拟浏览器、服务器及 GitHub，永远不向网络发请求。
@@ -395,9 +396,10 @@ test('React 的两个入口内置同一份运行库，源码可重导入，旧�
   const published = scripts(remote.siteFiles['cafe/index.html'])
   assert.equal(main.length, 1)
   assert.ok(main[0].index < source['index.html'].indexOf('./app.js'))
-  assert.equal(published.length, 2)
-  assert.equal(published[0][1], main[0][1])
-  assert.equal(Buffer.from(published[1][1], 'base64').toString(), app.js)
+  assert.equal(published.length, 3)
+  assert.equal(Buffer.from(published[0][1], 'base64').toString(), publishedStorage)
+  assert.equal(published[1][1], main[0][1])
+  assert.equal(Buffer.from(published[2][1], 'base64').toString(), app.js)
   const [card] = readGallery(remote.siteFiles['index.html'])
   assert.equal(card.title, '计数器')
   assert.equal(card.description, '本地计数')
