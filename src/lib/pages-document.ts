@@ -33,7 +33,7 @@ export function pagesDocument(projectId: string, files: AppSource) {
   const title = escapeHtml(heading || 'Mini Atoms · ' + projectId)
   // 表单需要触发 submit 事件；form-action 限制真实提交，沙箱不授予同源权限。
   const frame = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src data:; style-src data: 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https:; script-src data:; style-src data: 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="data:text/css;charset=utf-8;base64,${encode(files.css)}">
 ${runtimeScript(files)}<script defer src="data:text/javascript;charset=utf-8;base64,${encode(files.js)}"></script>

@@ -94,12 +94,26 @@ npm run dev -- --port 3210
 
 在首页的「我的项目」中可以重新打开、重命名或删除项目。刷新工作台会恢复最近保存的版本。项目历史只保存在当前浏览器，换设备或清理站点数据前，请先选中需要的版本，点击「导出」。
 
-导出的 JSON 包含**当前版本的三份源码**，React 项目还会标注运行环境。在默认首页点击「导入源码」，或在实时模式点击输入框旁的「＋」。核对内容后选择「信任并运行」，工作台会创建新项目，原项目的历史保持不变。
+点击「导入项目」（窄屏或编辑器中显示为「＋」），选择来源。
+
+| 导入来源 | 操作 |
+| --- | --- |
+| 导出的文件 | 选择或拖入工作台导出的 JSON、项目目录下的 `source.json` 或 Mini Atoms 发布的独立 HTML 文件 |
+| 已发布的应用 | 从应用广场列表中选择，或粘贴应用地址、输入项目 ID 后点击「读取源码」 |
+
+先检查 HTML、CSS 和 JavaScript，再点击「信任并运行」。导入会创建独立的 v1 项目，保留原应用的运行环境。原项目的本地历史和公开地址不会改变。导入无需模型额度或 GitHub 令牌。
+
+[工作台](src/lib/published-source.ts)从广场实际发布的静态页面提取源码，确认前不会执行页面脚本。导入 React 应用时使用工作台内置的运行库。只有当前版本的三份源码和运行环境会随项目迁移。
 
 可以下载[待办清单示例](examples/todo.json)并导入，试试点击按钮或按回车添加任务，再点铅笔行内编辑。若旧项目依赖浏览器原生弹窗，请导入新版示例，或让 Alex 把编辑改为带保存和取消的行内输入框。
 
 <details>
-<summary>查看导入确认和项目列表</summary>
+<summary>查看导入来源、确认和项目列表</summary>
+
+<p>
+  <img src="docs/platform/import-file.png" width="49%" align="top" alt="拖入或选择导出的项目文件">
+  <img src="docs/platform/import-gallery.png" width="49%" align="top" alt="从广场选择应用，或输入应用链接和项目 ID">
+</p>
 
 左图是运行前的源码检查，右图展示导入结果。原项目已有 v2，导入的副本从 v1 开始。
 
@@ -133,7 +147,7 @@ npm run dev -- --port 3210
 
 1. 选中已保存的版本，在「代码」中检查敏感信息。点击「发布」，核对目标仓库和文件，输入发布管理口令并确认。**源码和提交历史将公开。**
 2. 发布回执提供「打开应用」「复制地址」和「应用广场」。GitHub Pages 构建完成后，新卡片就会出现在首页。再次发布同一项目会更新原卡片，分享地址保持不变。
-3. 要分享所有成品，发送[应用广场链接](https://clarkliang.github.io/mini-atoms-projects/)。要分享单个应用，复制它的 `/<projectId>/` 地址。公开链接供访客运行应用，跨设备编辑需要导入源码。
+3. 要分享所有成品，发送[应用广场链接](https://clarkliang.github.io/mini-atoms-projects/)。要分享单个应用，复制它的 `/<projectId>/` 地址。访客可直接运行应用，也可以在工作台通过该地址导入副本继续编辑。
 
 <p>
   <img src="docs/zhijian/publish.webp" width="49%" align="top" alt="发布前核对目标公开仓库、版本、文件和发布管理口令">
@@ -174,7 +188,7 @@ Mini Atoms 由**浏览器工作台、Render API 和静态应用站点**组成。
 | Next.js、React、TypeScript | 用同一套工作台支持本地开发和线上静态部署 | 静态导出不包含 API，线上需单独部署后端 |
 | Node.js 与 OpenAI 工具调用 | 服务端保管密钥，按约定结构接收文件变更 | 每轮修改都要发送所选版本的完整源码，项目越大，输入成本越高 |
 | 沙箱 iframe 与内容安全策略（CSP） | 在浏览器里运行生成代码，限制它访问宿主页面和外部资源 | 启动检查只能发现部分错误，无法提供进程级资源隔离 |
-| IndexedDB 完整快照 | 快速回看、对比和从旧版继续修改，无需搭建数据库服务 | 快照占用本地空间，换设备需导出和导入 |
+| IndexedDB 完整快照 | 快速回看、对比和从旧版继续修改，无需搭建数据库服务 | 快照占用本地空间，换设备需从文件或公开页面导入 |
 | GitHub 双分支与 Pages | 保留可审阅源码，给每个项目提供固定的公开地址 | 源码和网页分两步提交，需要处理部分成功与重试 |
 
 ### 关键模块与处理流程
@@ -206,6 +220,8 @@ Mini Atoms 由**浏览器工作台、Render API 和静态应用站点**组成。
 <summary>预览权限与取消机制</summary>
 
 工作台预览和公开页面都使用 `srcdoc` 和 `sandbox="allow-scripts allow-forms"`，允许本地表单触发 `submit`，同时用 CSP 的 `form-action 'none'` 阻止表单向外提交。两者均不授予同源访问或原生弹窗权限。编辑和确认应使用行内控件或页面内的 `<dialog>`。接收预览消息时，工作台校验消息来源窗口、`origin` 和本次预览的随机标识。
+
+**联网权限。** 预览和新发布页面的 CSP 使用 `connect-src https:`，允许应用向任意 HTTPS 地址发送请求。读取跨域响应仍需目标 API 支持 CORS，沙箱请求的来源通常为 `null`。外链脚本、外部图片和 HTTP 接口仍受限制。Agent 会优先使用无需密钥的公开 API，先展示界面，再加载数据，并为超时或断网提供重试。请勿把密钥写入源码，也不要向不可信的应用输入敏感信息。
 
 工作台与广场都位于 `clarkliang.github.io`，路径不同仍属于同一来源。沙箱能限制应用脚本的访问权限，但无法为每个应用分配独立的 CPU 或内存。请只导入和发布可信代码。
 
@@ -284,7 +300,8 @@ python3 -m http.server 3211 --bind 127.0.0.1 --directory out
 | 验证目标 | 可复现的测试 |
 | --- | --- |
 | 首次生成、增量修改、修复和取消 | [生成接口测试](tests/agent.test.mjs) · [工作台端到端测试](tests/generation.e2e.mjs) |
-| 沙箱隔离、旧版分支、跨窗口冲突、保存失败 | [浏览器测试](tests/workspace.browser.mjs) |
+| HTTPS 权限、沙箱隔离、旧版分支、跨窗口冲突、保存失败 | [浏览器测试](tests/workspace.browser.mjs) |
+| 广场地址校验、原生与 React 源码还原、导入确认和副本 | [源码解析测试](tests/published-source.test.mjs) · [导入流程测试](tests/generation.e2e.mjs) |
 | 重复发布、远端冲突、网页与列表一起提交 | [发布测试](tests/github.test.mjs) · [广场测试](tests/gallery.browser.mjs) · [独立网页测试](tests/pages.browser.mjs) |
 | Pages 子路径、后端冷启动、跨域预检和口令隔离 | [跨域端到端测试](tests/split.e2e.mjs) · [独立 API 测试](tests/api.test.mjs) |
 

@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { deleteProject, listProjects, renameProject, type Project, type Snapshot } from '@/lib/project-store'
 import type { createGitHubSync } from '@/lib/github-sync'
-import { messageOf, type Job } from '@/lib/runner'
+import { messageOf } from '@/lib/runner'
 import { Alex, Modal } from './Controls'
 
 type Close = { close: () => void }
@@ -261,33 +261,6 @@ export function RenameDialog({
   )
 }
 
-export function ImportDialog({
-  job,
-  close,
-  run,
-}: Close & { job: Extract<Job, { mode: 'import' }>; run: () => void }) {
-  return (
-    <Modal title="导入源码" close={close} wide>
-      <p className="helper">
-        <b>{job.name}</b> 将在隔离预览中运行。
-        {job.change.runtime === 'react' && '工作台将加载内置的 React 19。'}
-        请先核对文件内容，仅导入可信的代码。
-      </p>
-      <pre className="importView">
-        {job.change.files.map((f) => '— ' + f.name + ' —\n' + f.content).join('\n\n')}
-      </pre>
-      <div className="actions">
-        <button className="btn" onClick={close}>
-          取消
-        </button>
-        <button className="btn black" onClick={run}>
-          信任并运行
-        </button>
-      </div>
-    </Modal>
-  )
-}
-
 type GitHubSync = ReturnType<typeof createGitHubSync>
 type PublishReceipt = Awaited<ReturnType<GitHubSync['push']>>
 
@@ -423,7 +396,8 @@ export function PublishDialog({
           <p className="helper">
             v{snapshot.number} 的 index.html、styles.css、app.js 和 source.json 将公开并可能保留在历史中。
             {snapshot.files.runtime === 'react' && '发布页面会包含 React 运行库。'}GitHub Pages
-            会将应用列入公开的应用广场。请先审阅代码，确认可信且不含敏感内容。
+            会将应用列入公开的应用广场。应用可以向任意 HTTPS 地址发送数据。
+            请先审阅代码，确认可信且不含敏感内容。
           </p>
           <label className="field">
             <span>

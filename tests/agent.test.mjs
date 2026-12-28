@@ -183,6 +183,13 @@ test('React 运行环境随增量修改和诊断传递，旧结果可推断，�
     'preventDefault',
     'prompt',
     '<dialog>',
+    'fetch',
+    'HTTPS',
+    'CORS',
+    'credentials: "omit"',
+    '禁止嵌入密钥',
+    'response.ok',
+    '重试',
   ])
     assert.ok(system.includes(term), term)
 

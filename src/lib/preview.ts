@@ -7,6 +7,7 @@ function buildDocument(files: AppSource, id: string, library: string) {
   const nonce = crypto.getRandomValues(new Uint32Array(4)).join('-')
   const policy = [
     "default-src 'none'",
+    'connect-src https:',
     `script-src 'nonce-${nonce}'`,
     "style-src 'unsafe-inline'",
     'img-src data:',

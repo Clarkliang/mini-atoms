@@ -1,13 +1,14 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { createWorkspace, exportSource, parseSource } from '@/lib/workspace'
+import { createWorkspace, exportSource } from '@/lib/workspace'
 import { listProjects, type Snapshot } from '@/lib/project-store'
 import { createGitHubSync } from '@/lib/github-sync'
 import { hasRemoteApi, remoteCapabilities } from '@/lib/api-client'
 import { describe, downloadSource, messageOf, requestChange, titleFor, type Job } from '@/lib/runner'
 import { Home, Notice } from './Controls'
-import { AccessDialog, ImportDialog, ProjectList, PublishDialog, RenameDialog } from './Dialogs'
+import { AccessDialog, ProjectList, PublishDialog, RenameDialog } from './Dialogs'
+import ImportProject from './ImportProject'
 import Workbench, { type RunInfo } from './Workbench'
 
 type Workspace = ReturnType<typeof createWorkspace>
@@ -36,7 +37,6 @@ export default function Studio(initial: { live: boolean; repo: string }) {
   const [mobilePane, setPane] = useState<'chat' | 'canvas'>('chat')
   const launch = useRef<Job | null>(null)
   const retry = useRef<Job | null>(null)
-  const file = useRef<HTMLInputElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const ws = useRef<Workspace | null>(null)
   const sync = useRef<ReturnType<typeof createGitHubSync> | null>(null)
@@ -265,7 +265,8 @@ export default function Studio(initial: { live: boolean; repo: string }) {
       return
     }
     close()
-    if (!project) go({ id: crypto.randomUUID(), title: titleFor(job) }, job)
+    // 导入始终创建副本，不继承原项目的版本链或公开发布目标。
+    if (!project || job.mode === 'import') go({ id: crypto.randomUUID(), title: titleFor(job) }, job)
     else void start(job, ws.current, project.title, access, fix)
   }
   function stop() {
@@ -275,16 +276,6 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     setRun(null)
     setWorking(false)
     setToast('已停止。已保存的版本不受影响。')
-  }
-  async function review(f: File) {
-    try {
-      if (f.size > 800000) throw new Error('源码文件超过 800 KB。')
-      const change = parseSource(await f.text())
-      setPending({ mode: 'import', name: f.name, change })
-      setDialog('import')
-    } catch {
-      setToast('请选择由 Mini Atoms 导出的有效源码 JSON，大小不超过 800 KB。')
-    }
   }
   function download(draft = false) {
     const v = active || versions.at(-1)
@@ -301,7 +292,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     value: input,
     update: setInput,
     settings: () => setDialog('access'),
-    load: () => file.current?.click(),
+    load: () => setDialog('import'),
     send: () => {
       if (input.trim()) submit({ mode: 'live', goal: input.trim() })
     },
@@ -311,17 +302,6 @@ export default function Studio(initial: { live: boolean; repo: string }) {
   }
   return (
     <>
-      <input
-        hidden
-        ref={file}
-        type="file"
-        accept=".json,application/json"
-        onChange={(e) => {
-          const f = e.currentTarget.files?.[0]
-          e.currentTarget.value = ''
-          if (f) void review(f)
-        }}
-      />
       {!project ? (
         <Home
           {...compose}
@@ -404,9 +384,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
         />
       )}
       {dialog === 'list' && <ProjectList close={close} open={(p) => go({ id: p.id, title: p.title })} />}
-      {dialog === 'import' && pending?.mode === 'import' && (
-        <ImportDialog job={pending} close={close} run={() => submit(pending)} />
-      )}
+      {dialog === 'import' && <ImportProject repo={repo} close={close} run={submit} />}
       {dialog === 'rename' && project && (
         <RenameDialog
           title={project.title}

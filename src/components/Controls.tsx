@@ -151,12 +151,13 @@ export function Composer({
         <button
           className="add icon"
           type="button"
-          title="导入源码 JSON"
-          aria-label="导入源码"
+          title="从文件或已发布的应用导入"
+          aria-label="导入项目"
           disabled={busy}
           onClick={load}
         >
           <Plus size={19} />
+          {home && <span>导入项目</span>}
         </button>
         <button className="engine" type="button" onClick={settings} title="设置 AI 工程师" disabled={busy}>
           <Alex />
@@ -226,9 +227,9 @@ function DemoPicker({ sample, replay, load }: { sample: () => void; replay: () =
           <span>{book ? '真实生成回放' : '预置示例'}</span>
         </div>
         <span className="space" />
-        <button className="importExample" title="导入源码 JSON" aria-label="导入源码" onClick={load}>
+        <button className="importExample" title="从文件或已发布的应用导入" aria-label="导入项目" onClick={load}>
           <Plus size={17} />
-          <span>导入源码</span>
+          <span>导入项目</span>
         </button>
         <button className="btn black runDemo" onClick={book ? replay : sample}>
           {book ? '开始回放' : '体验示例'}

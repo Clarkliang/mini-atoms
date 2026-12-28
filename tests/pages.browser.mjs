@@ -37,6 +37,46 @@ test('Pages 子目录独立运行中文应用，沙箱隔离宿主页并保留�
   }
 })
 
+test('Pages 沙箱允许跨域 HTTPS API，保持 HTTP、远程脚本和图片限制', async () => {
+  const url = 'https://example.invalid/mini-atoms-projects/news/'
+  const api = 'https://news.example.invalid/items'
+  const body = pagesDocument('news', {
+    html: '<button>加载新闻</button><output></output>',
+    css: '',
+    js: `document.querySelector('button').onclick = () => {
+      const script = document.createElement('script');
+      script.src = 'https://news.example.invalid/news.js';
+      document.head.append(script);
+      new Image().src = 'https://news.example.invalid/logo.png';
+      Promise.all([
+        fetch('${api}', {credentials:'omit'}).then(r => r.json()),
+        fetch('http://news.example.invalid/items').then(() => 'unexpected', () => 'blocked')
+      ]).then(([item, result]) => {
+        document.querySelector('output').textContent = item.title + ' / ' + result
+      })
+    }`,
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+  try {
+    const page = await browser.newPage()
+    const outside = []
+    await page.route('**/*', (route) => {
+      const target = route.request().url()
+      if (target === url) return route.fulfill({ contentType: 'text/html', body })
+      outside.push(target)
+      if (target !== api) return route.abort()
+      return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: { title: '今日要闻' } })
+    })
+    await page.goto(url)
+    // 等跨进程 iframe 挂载后再发起请求，确保 Playwright 的离线拦截已经就绪。
+    await page.frameLocator('iframe').getByRole('button', { name: '加载新闻' }).click()
+    await page.frameLocator('iframe').getByText('今日要闻 / blocked').waitFor({ timeout: 5000 })
+    assert.deepEqual(outside, [api])
+  } finally {
+    await browser.close()
+  }
+})
+
 test('React 源码入口和 Pages 离线加载运行库，支持 Hooks 与表单提交', async () => {
   const files = {
     runtime: 'react',

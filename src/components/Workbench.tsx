@@ -67,7 +67,7 @@ type Props = {
 }
 const files = { html: 'index.html', css: 'styles.css', js: 'app.js' }
 const keys = Object.keys(files) as (keyof AppFiles)[]
-const typeLabel = { live: '实时生成', sample: '预置示例', replay: '模型回放', import: '本地导入' }
+const typeLabel = { live: '实时生成', sample: '预置示例', replay: '模型回放', import: '导入项目' }
 
 function Progress({ info }: { info: RunInfo }) {
   const [now, setNow] = useState(Date.now)

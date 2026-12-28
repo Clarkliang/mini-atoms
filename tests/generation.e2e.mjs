@@ -199,8 +199,9 @@ test('模拟实时工具调用、增量修改、启动修复、停止、重试�
     await btn('导出源码').click()
     const dl = await saved
     await btn('返回首页').click()
+    await btn('导入项目').click()
     const chooser = page.waitForEvent('filechooser')
-    await btn('导入源码').click()
+    await btn('选择文件').click()
     await (
       await chooser
     ).setFiles({
@@ -220,4 +221,85 @@ test('模拟实时工具调用、增量修改、启动修复、停止、重试�
   } finally {
     await browser.close()
   }
+})
+
+test('从广场或应用地址导入前先确认，导入后保留原项目', { timeout: 40_000 }, async (t) => {
+  assert.ok(url?.startsWith('http://127.0.0.1:'))
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(8000)
+  const site = 'https://test-owner.github.io/mini-atoms-projects/'
+  const catalog = [{ id: 'counter', title: '计数器', description: '点击加一' }]
+  // 旧版 Pages 仅提供单页 HTML，未在站点公开单独的 source.json。
+  const frame = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<link rel="stylesheet" href="data:text/css;charset=utf-8;base64,">
+<script defer src="data:text/javascript;charset=utf-8;base64,${Buffer.from(js).toString('base64')}"></script>
+</head><body>${html}</body></html>`
+  const srcdoc = frame.replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+  const pages = new Map([
+    [
+      site,
+      `<!doctype html>\n<!-- mini-atoms-gallery:v1 -->\n<script type="application/json" id="catalog">${JSON.stringify(catalog)}</script>`,
+    ],
+    [
+      site + 'counter/',
+      `<!doctype html>\n<!-- mini-atoms:counter -->\n<html><head><title>计数器</title></head><body><iframe title="计数器" sandbox="allow-scripts allow-forms" srcdoc="${srcdoc}"></iframe></body></html>\n`,
+    ],
+  ])
+  const unexpected = []
+  await page.route('**/*', (route) => {
+    const req = route.request()
+    const target = new URL(req.url())
+    if (req.method() === 'GET' && !req.headers().authorization) {
+      if (target.origin === url) return route.continue()
+      const body = pages.get(target.origin + target.pathname)
+      if (body)
+        return route.fulfill({
+          body,
+          contentType: 'text/html',
+          headers: { 'Access-Control-Allow-Origin': '*' },
+        })
+    }
+    unexpected.push(req.method() + ' ' + target.origin + target.pathname)
+    return route.abort()
+  })
+  const btn = (name) => page.getByRole('button', { name, exact: true })
+  const preview = page.frameLocator('div:not([inert]) > iframe[title="应用预览"]').locator('#count')
+  const published = async () => {
+    await btn('导入项目').click()
+    await btn('已发布的应用').click()
+    await btn('导入 计数器').waitFor()
+  }
+  await page.goto(url, { waitUntil: 'networkidle' })
+  await published()
+  await btn('导入 计数器').click()
+  await btn('信任并运行').waitFor()
+  assert.equal(await page.locator('iframe[title="应用预览"]').count(), 0)
+  await btn('信任并运行').click()
+  await preview.click()
+  assert.equal(await preview.innerText(), '1')
+  const original = page.url()
+  assert.match(original, /#project\/[\da-f-]+$/)
+  await published()
+  const input = page.getByLabel('应用链接或项目 ID')
+  await input.fill('https://example.invalid/mini-atoms-projects/counter/')
+  if (await btn('读取源码').isEnabled()) {
+    await btn('读取源码').click()
+    await page.getByRole('dialog').getByRole('alert').filter({ hasText: '应用链接或项目 ID' }).waitFor()
+  }
+  await input.fill(site + 'counter/')
+  await btn('读取源码').click()
+  await btn('信任并运行').waitFor()
+  assert.equal(page.url(), original)
+  assert.equal(await preview.innerText(), '1')
+  await btn('信任并运行').click()
+  await page.waitForURL((u) => u.href !== original && u.hash.startsWith('#project/'))
+  assert.equal(await preview.innerText(), '0')
+  await btn('返回首页').click()
+  await btn('我的项目').click()
+  const copies = page.getByRole('dialog', { name: '我的项目' }).getByRole('button', { name: /v1 ·/ })
+  await copies.nth(1).waitFor()
+  assert.equal(await copies.count(), 2)
+  assert.deepEqual(unexpected, [])
 })

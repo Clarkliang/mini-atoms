@@ -1,0 +1,182 @@
+.heroBox .composerBar .add {
+  width: auto;
+  gap: 4px;
+  padding: 0 12px 0 9px;
+  font-size: 13px;
+  border-radius: 20px;
+}
+.importTabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  gap: 3px;
+  border-radius: 12px;
+  background: #f0f2f6;
+  margin-bottom: 20px;
+}
+.importTabs button {
+  border-radius: 9px;
+  padding: 9px 2px;
+  color: #606b79;
+  font-size: 13px;
+}
+.importTabs button[aria-pressed='true'] {
+  color: var(--ink);
+  background: white;
+  box-shadow: 0 1px 4px #1b38551a;
+  font-weight: 600;
+}
+.fileDrop,
+.galleryEmpty {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 13px;
+  color: #647082;
+  line-height: 1.65;
+  padding: 29px 18px;
+}
+.fileDrop {
+  border: 1px dashed #b8c6da;
+  border-radius: 16px;
+  background: #fafbfd;
+}
+.fileDrop.active {
+  border-color: var(--blue);
+  background: #edf4ff;
+}
+.fileDrop b {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  margin: 4px 0 -6px;
+}
+.fileDrop button {
+  margin-top: 8px;
+  padding: 8px 21px;
+}
+.importNote {
+  margin-top: 16px;
+  text-align: center;
+}
+.publishedInput.field,
+.importListHead,
+.importListHead a,
+.sourceName {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.publishedInput.field {
+  margin: 0;
+}
+.publishedInput.field input {
+  margin-top: 0;
+  font-weight: 400;
+}
+.publishedInput .btn {
+  align-self: stretch;
+}
+.importListHead {
+  margin: 20px 1px 8px;
+  font-size: 13px;
+  justify-content: space-between;
+}
+.importListHead a {
+  gap: 3px;
+  color: #59677b;
+  font-size: 12px;
+}
+.importListHead a:hover,
+.sourceOrigin:hover {
+  color: var(--blue);
+  text-decoration: underline;
+}
+.importList {
+  overflow-y: auto;
+  max-height: min(316px, 40dvh);
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.appChoice {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 11px;
+  padding: 11px 13px;
+  text-align: left;
+}
+.appChoice + .appChoice {
+  border-top: 1px solid #eef0f4;
+}
+.appChoice:hover:not(:disabled) {
+  background: #f6f9fd;
+}
+.appChoice:focus-visible {
+  outline-offset: -3px;
+}
+.appChoice > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.appChoice b,
+.appChoice small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.appChoice small {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #697485;
+}
+.appChoice > svg {
+  color: #7c8899;
+}
+.appChoice .fileIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.sourceName {
+  overflow-wrap: anywhere;
+  margin-bottom: 7px;
+}
+.sourceName .pill {
+  flex: none;
+  margin: 0;
+}
+.sourceOrigin {
+  display: block;
+  margin: 0 0 12px;
+  color: var(--blue);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+@media (max-width: 520px) {
+  .heroBox .composerBar .add {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+  .heroBox .add span {
+    display: none;
+  }
+  .publishedInput .btn,
+  .importActions .btn {
+    padding-inline: 11px;
+  }
+  .importActions {
+    gap: 5px;
+  }
+  .fileDrop {
+    padding: 23px 13px;
+  }
+  .importNote {
+    font-size: 12px;
+  }
+}

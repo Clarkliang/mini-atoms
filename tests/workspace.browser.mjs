@@ -211,7 +211,7 @@ test('预览切换、取消、修复、分支保存与跨标签冲突', async ()
   }
 })
 
-test('隔离宿主页、阻止外部请求、处理错误与超时', async () => {
+test('隔离宿主页、允许 HTTPS API、阻止 HTTP 和外链资源、处理错误与超时', async () => {
   const browser = await chromium.launch({
     headless: true,
     executablePath: process.env.CHROME_PATH || undefined,
@@ -219,31 +219,49 @@ test('隔离宿主页、阻止外部请求、处理错误与超时', async () =>
   try {
     const page = await openTab(await browser.newContext())
     const outside = []
-    page.on('request', (request) => {
-      if (!request.url().startsWith(origin + '/')) outside.push(request.url())
+    const api = 'https://weather.example.invalid:8443/current'
+    // request 事件也包含被 CSP 拒绝的尝试，只记录实际进入网络层的请求。
+    await page.route('**/*', (route) => {
+      const url = route.request().url()
+      if (url.startsWith(origin + '/')) return route.fallback()
+      outside.push(url)
+      if (url !== api) return route.abort()
+      return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: { degrees: 23 } })
     })
     await restore(page)
     await step(page, () =>
       w.run(async () =>
         action({
-          html: '<button>开始</button>',
+          html: '<button>开始</button><output></output>',
           css: 'button{color:rgb(1,2,3)}',
           js: `const blocked = [];
           try { parent.document.title } catch { blocked.push('DOM') }
           try { localStorage.length } catch { blocked.push('storage') }
           try { indexedDB.open('forbidden') } catch { blocked.push('idb') }
-          fetch('https://example.invalid/blocked').catch(()=>blocked.push('network'));
-          parent.postMessage({id:'wrong',type:'error',message:'wrong'},'*');
           const b = document.querySelector('button');
-          b.onclick = () => { b.textContent = blocked.join(',') + '</script>'; }`,
+          b.onclick = () => {
+            fetch('http://example.invalid/blocked').catch(() => {
+              blocked.push('network');
+              b.textContent = blocked.join(',') + '</script>';
+            });
+            fetch('https://weather.example.invalid:8443/current', {credentials:'omit'})
+              .then(r => r.json())
+              .then(data => document.querySelector('output').textContent = data.degrees + '°C');
+            const script = document.createElement('script');
+            script.src = 'https://example.invalid/remote.js';
+            document.body.append(script);
+            new Image().src = 'https://example.invalid/photo.png';
+            parent.postMessage({id:'wrong',type:'error',message:'wrong'},'*');
+          }`,
         }),
       ),
     )
     const button = page.frameLocator('iframe').locator('button')
     await button.click()
+    await page.frameLocator('iframe').getByText('23°C', { exact: true }).waitFor({ timeout: 4000 })
     assert.equal(await button.innerText(), 'DOM,storage,idb,network</script>')
     assert.equal(await button.evaluate((el) => getComputedStyle(el).color), 'rgb(1, 2, 3)')
-    assert.deepEqual(outside, [])
+    assert.deepEqual(outside, [api])
     for (const tag of ['script', 'iframe', 'object', 'embed', 'link', 'meta', 'base']) {
       const message = await step(
         page,
