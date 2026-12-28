@@ -74,12 +74,15 @@ export async function previewStorage(projectId: string) {
   const store = await openStorage('preview:' + projectId)
   let active = false
   let pending: (() => void) | undefined
+  let lastWrite = Promise.resolve()
   return {
     initial: store.initial,
     close: store.close,
+    // 同一对象仓库的写事务按顺序执行。等待最后一笔事务提交后才能重新读取。
+    settled: () => lastWrite,
     update(value: string, onError: () => void) {
       const write = () => {
-        void store.save(value).then((ok) => {
+        lastWrite = store.save(value).then((ok) => {
           if (!ok) onError()
         })
       }

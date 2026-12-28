@@ -60,9 +60,10 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     setDialog(null)
     setPending(null)
   }
-  function go(next: ProjectRef | null, job: Job | null = null, push = true) {
-    ticket.current++
-    ws.current?.dispose()
+  async function go(next: ProjectRef | null, job: Job | null = null, push = true) {
+    const navigation = ++ticket.current
+    if (ws.current) await ws.current.dispose()
+    if (navigation !== ticket.current) return
     ws.current = null
     sync.current = null
     if (push) history.pushState(null, '', location.pathname + (next ? '#project/' + next.id : ''))
@@ -97,7 +98,8 @@ export default function Studio(initial: { live: boolean; repo: string }) {
           go({ id: item.id, title: item.title }, null, false)
           return
         }
-        go(null, null, false)
+        await go(null, null, false)
+        if (!alive || projectFromHash() !== id) return
         history.replaceState(null, '', location.pathname)
         setToast('当前浏览器没有这个项目。')
       } catch (e) {

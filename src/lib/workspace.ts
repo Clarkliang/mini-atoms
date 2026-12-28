@@ -66,7 +66,7 @@ export function parseSource(text: string): Change {
 }
 
 class StartupError extends Error {}
-type Candidate = { show(): void; dispose(): void }
+type Candidate = { show(): void; flush(): Promise<void>; dispose(): void }
 
 // 同一时刻最多两个实际渲染的预览。通过检查后只切换可见性，不搬移 iframe。
 async function stage(
@@ -107,6 +107,7 @@ async function stage(
           signal.removeEventListener('abort', cancel)
           resolve({
             dispose,
+            flush: unmount.flush,
             show() {
               storage.activate()
               slot.style.opacity = '1'
@@ -146,7 +147,13 @@ export function createWorkspace(
   let job: AbortController | undefined
   let saving = false
   let closed = false
+  let closing: Promise<void> | undefined
   let unsaved: AppSource | null = null
+
+  async function prepare(files: AppSource, signal: AbortSignal) {
+    await active?.flush()
+    return stage(layer, projectId, files, signal, onRuntimeError)
+  }
 
   async function exclusive<T>(fn: (signal: AbortSignal) => Promise<T>) {
     if (closed || job) throw new Error('工作台已关闭或有任务在执行')
@@ -198,7 +205,7 @@ export function createWorkspace(
         versions = data.versions
         const head = data.versions.find((v) => v.id === data.project?.headId)
         if (data.project && !head) throw new Error('缺少项目的当前版本')
-        const next = head ? await stage(layer, projectId, head.files, signal, onRuntimeError) : null
+        const next = head ? await prepare(head.files, signal) : null
         if (signal.aborted) {
           next?.dispose()
           signal.throwIfAborted()
@@ -214,7 +221,7 @@ export function createWorkspace(
         const version = versions.find((v) => v.id === id)
         if (!version) throw new Error('版本不存在')
         if (selected?.id === id) return structuredClone(version)
-        const next = await stage(layer, projectId, version.files, signal, onRuntimeError)
+        const next = await prepare(version.files, signal)
         return display(next, version, signal)
       }),
     // 只重启当前预览，回看旧版本时也不切回最新的 head。
@@ -222,7 +229,7 @@ export function createWorkspace(
       exclusive(async (signal) => {
         const version = selected
         if (!version) return null
-        const next = await stage(layer, projectId, version.files, signal, onRuntimeError)
+        const next = await prepare(version.files, signal)
         return display(next, version, signal)
       }),
     run: (request: RequestStep, options: RunOptions = {}) =>
@@ -239,7 +246,7 @@ export function createWorkspace(
           options.onStage?.('checking')
           let next: Candidate
           try {
-            next = await stage(layer, projectId, draft, signal, onRuntimeError)
+            next = await prepare(draft, signal)
           } catch (error) {
             if (attempt === 0 && options.repair && change.mode === 'live' && error instanceof StartupError) {
               signal.throwIfAborted()
@@ -291,10 +298,15 @@ export function createWorkspace(
       return true
     },
     dispose() {
+      if (closing) return closing
       closed = true
       job?.abort()
-      active?.dispose()
-      layer.remove()
+      layer.inert = true
+      closing = (active?.flush() ?? Promise.resolve()).finally(() => {
+        active?.dispose()
+        layer.remove()
+      })
+      return closing
     },
   }
 }

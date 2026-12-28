@@ -30,6 +30,12 @@ function buildDocument(files: AppSource, id: string, library: string, initial: s
   bootstrap.remove();
   const { files, id, target, library, initial } = ${payload};
   const send = (type, message = '') => parent.postMessage({ id, type, message }, target);
+  // 回执与此前的 storage 消息通过同一窗口按顺序发送。无需重新提交内存数据。
+  window.addEventListener('message', event => {
+    if (event.source === parent && event.data?.type === 'mini-atoms-flush') {
+      send('storage-flushed', event.data.request);
+    }
+  });
   let failed = false;
   function fail(reason) {
     if (failed) return;
@@ -121,7 +127,7 @@ export function mountPreview(
   files: AppSource,
   onEvent: (event: PreviewEvent) => void,
   storage?: Awaited<ReturnType<typeof previewStorage>>,
-): () => void {
+) {
   const id = crypto.getRandomValues(new Uint32Array(4)).join('-')
   const frame = document.createElement('iframe')
   frame.title = '应用预览'
@@ -131,6 +137,28 @@ export function mountPreview(
   const needsReact = resolveRuntime(files.js, files.runtime) === 'react'
   let disposed = false
   let ready = false
+  let reported = false
+  let waiting: { request: string; finish(): void } | undefined
+
+  // 刚刚点过的操作可能还在 iframe 消息队列中。先等回执，再等宿主写事务。
+  async function flush() {
+    const child = frame.contentWindow
+    if (disposed || !ready || !storage || !child) return
+    await new Promise<void>((resolve) => {
+      const request = crypto.randomUUID()
+      function finish() {
+        window.clearTimeout(timeout)
+        if (waiting?.request === request) waiting = undefined
+        resolve()
+      }
+      // 应用可能已跳转或失去响应，避免无限期阻塞退出。
+      const timeout = window.setTimeout(finish, 1000)
+      waiting?.finish()
+      waiting = { request, finish }
+      child.postMessage({ type: 'mini-atoms-flush', request }, '*')
+    })
+    await storage.settled()
+  }
 
   function stopListening() {
     window.clearTimeout(timer)
@@ -144,6 +172,8 @@ export function mountPreview(
       storage?.update(data.message, () => {
         frame.contentWindow?.postMessage({ id, type: 'storage-error' }, '*')
       })
+    } else if (data.type === 'storage-flushed' && waiting && data.message === waiting.request) {
+      waiting.finish()
     } else if (data.type === 'ready' && !ready) {
       ready = true
       window.clearTimeout(timer)
@@ -159,7 +189,6 @@ export function mountPreview(
   // 冷启动只在宿主加载站点自带的代码块，不从 iframe 访问 CDN。
   // 运行库下载失败不计为生成代码错误，避免无意义的模型重试。
   let timer: number
-  let reported = false
   function start(library: string) {
     if (disposed) return
     window.clearTimeout(timer)
@@ -183,9 +212,11 @@ export function mountPreview(
   } else {
     start('')
   }
-  return () => {
+  function unmount() {
     disposed = true
+    waiting?.finish()
     stopListening()
     frame.remove()
   }
+  return Object.assign(unmount, { flush })
 }

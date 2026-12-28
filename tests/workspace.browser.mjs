@@ -213,7 +213,7 @@ test('预览切换、取消、修复、分支保存与跨标签冲突', async ()
       const target = createWorkspace(host, 'other-project')
       await target.restore()
       const copy = await target.run(async () => update)
-      target.dispose()
+      await target.dispose()
       return [copy.files, copy.mode, copy.number, (await listProjects()).length, text.includes('removed')]
     })
     assert.deepEqual(imported, [v3.files, 'import', 1, 2, false])
@@ -347,7 +347,22 @@ test('待办按项目持久化，刷新和重开后保留状态，候选失败�
     await create()
     assert.deepEqual(await state(), [])
     await add('项目二')
-    await step(page, () => w.dispose())
+    // 先排入关闭消息，紧接着勾选。宿主开始关闭时，最后一次写入仍在消息队列中。
+    await step(page, () => {
+      window.closedProject = new Promise((resolve) => {
+        function close(event) {
+          if (event.data !== 'close-project') return
+          window.removeEventListener('message', close)
+          resolve(w.dispose())
+        }
+        window.addEventListener('message', close)
+      })
+    })
+    await rows.first().locator('input').evaluate((box) => {
+      parent.postMessage('close-project', '*')
+      box.click()
+    })
+    await step(page, () => window.closedProject)
     await page.reload()
     assert.equal(await restore(page), snapshot.id)
     assert.deepEqual(await state(), [[text, true]])
@@ -360,7 +375,7 @@ test('待办按项目持久化，刷新和重开后保留状态，候选失败�
     assert.deepEqual(await state(), [[text, true]])
     assert.equal(await step(page, () => localStorage.getItem('todo-list-v1')), '宿主页')
     await step(page, async () => {
-      w.dispose()
+      await w.dispose()
       const { deleteProject } = await import('/project-store')
       await deleteProject('my-project', 1)
     })
@@ -369,7 +384,7 @@ test('待办按项目持久化，刷新和重开后保留状态，候选失败�
     assert.deepEqual(await state(), [])
     await step(page, () => w.dispose())
     await restore(page, 'other-project')
-    assert.deepEqual(await state(), [['项目二', false]])
+    assert.deepEqual(await state(), [['项目二', true]])
   } finally {
     await browser.close()
   }
