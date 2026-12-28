@@ -11,6 +11,8 @@ export type Snapshot = {
   createdAt: number
   summary: string
   files: AppSource
+  // 只供本地对话展示。图片和源码分别存储，历史读取时再按版本关联。
+  referenceImages?: Blob[]
   mode: (typeof modes)[number]
 }
 
@@ -34,11 +36,14 @@ function conflict() {
 
 function openStore(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('mini-atoms-projects', 1)
-    request.onupgradeneeded = () => {
+    const request = indexedDB.open('mini-atoms-projects', 2)
+    request.onupgradeneeded = (event) => {
       const db = request.result
-      db.createObjectStore('projects', { keyPath: 'id' })
-      db.createObjectStore('versions', { keyPath: 'id' }).createIndex('byProject', 'projectId')
+      if (event.oldVersion < 1) {
+        db.createObjectStore('projects', { keyPath: 'id' })
+        db.createObjectStore('versions', { keyPath: 'id' }).createIndex('byProject', 'projectId')
+      }
+      db.createObjectStore('references', { keyPath: 'versionId' }).createIndex('byProject', 'projectId')
     }
     request.onerror = () => reject(request.error)
     request.onsuccess = () => {
@@ -57,7 +62,7 @@ async function transact<T>(
   const db = await openStore()
   try {
     return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(['projects', 'versions'], mode)
+      const tx = db.transaction(['projects', 'versions', 'references'], mode)
       let reason: Error | undefined
       tx.onabort = () => reject(reason ?? tx.error ?? new Error('项目存储已中断'))
       const finish = start(tx, (error) => {
@@ -81,10 +86,16 @@ export function readHistory(projectId: string): Promise<HistoryData> {
   return transact('readonly', (tx) => {
     const project = tx.objectStore('projects').get(projectId)
     const versions = tx.objectStore('versions').index('byProject').getAll(projectId)
-    return () => ({
-      project: project.result ? withTitle(project.result) : null,
-      versions: versions.result.sort((a, b) => a.number - b.number),
-    })
+    const references = tx.objectStore('references').index('byProject').getAll(projectId)
+    return () => {
+      const history: Snapshot[] = versions.result.sort((a, b) => a.number - b.number)
+      const byId = new Map(history.map((version) => [version.id, version]))
+      for (const { versionId, images } of references.result) {
+        const version = byId.get(versionId)
+        if (version) version.referenceImages = images
+      }
+      return { project: project.result ? withTitle(project.result) : null, versions: history }
+    }
   })
 }
 
@@ -124,7 +135,11 @@ export async function deleteProject(projectId: string, expectedRevision?: number
       // 只读主键，不把所有版本的源码加载到内存。
       const keys = versions.index('byProject').getAllKeys(IDBKeyRange.only(projectId))
       keys.onsuccess = () => {
-        for (const key of keys.result) versions.delete(key)
+        const references = tx.objectStore('references')
+        for (const key of keys.result) {
+          versions.delete(key)
+          references.delete(key)
+        }
         projects.delete(projectId)
       }
     }
@@ -139,6 +154,7 @@ export async function saveSnapshot(input: {
   expectedRevision: number
   parentId: string | null
   files: AppSource
+  referenceImages?: Blob[]
   summary: string
   mode: Snapshot['mode']
 }): Promise<Snapshot> {
@@ -181,6 +197,11 @@ export async function saveSnapshot(input: {
           files: { html, css, js, ...metadata },
         }
         versions.add(snapshot)
+        if (mode === 'live' && input.referenceImages?.length) {
+          const images = input.referenceImages
+          tx.objectStore('references').add({ versionId: id, projectId, images })
+          snapshot = { ...snapshot, referenceImages: images }
+        }
         const title = project ? withTitle(project).title : initialTitle
         projects.put({ id: projectId, title, headId: id, revision: number, updatedAt: createdAt })
       }

@@ -3,11 +3,11 @@ import { timingSafeEqual } from 'node:crypto'
 import { sample } from './mori.ts'
 import { resolveRuntime, type AppFiles, type AppRuntime } from '../../../lib/app-runtime.ts'
 import { generationConfig, liveEnabled } from '../../../server/capabilities.ts'
+import { imageInstructions, maxAgentBytes, maxTextBytes, validImages } from '../../../server/reference-images.ts'
 
 export const runtime = 'nodejs'
 const names = ['html', 'css', 'js'] as const
 const runtimes: AppRuntime[] = ['vanilla', 'react']
-const maxBytes = 800_000
 const maxChars = 40000
 
 function reply(data: object, status = 200) {
@@ -33,13 +33,27 @@ async function readBody(req: Request): Promise<unknown> {
     const { value, done } = await reader.read()
     if (done) break
     size += value.byteLength
-    if (size > maxBytes) {
+    if (size > maxAgentBytes) {
       await reader.cancel()
       throw new RangeError()
     }
     chunks.push(value)
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  let data: unknown
+  try {
+    data = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch (error) {
+    if (size > maxTextBytes) throw new RangeError()
+    throw error
+  }
+  // 只有实时生成的图片字段可以使用额外空间。合法 data URL 全为 ASCII。
+  if (size > maxTextBytes) {
+    const images = isObject(data) && data.mode === 'live' ? data.images : undefined
+    if (!Array.isArray(images)) throw new RangeError()
+    for (const image of images) if (typeof image === 'string') size -= image.length
+    if (size > maxTextBytes) throw new RangeError()
+  }
+  return data
 }
 
 const writeTool = {
@@ -75,7 +89,8 @@ const instructions = [
   'HTML 片段不含 script、iframe、meta、link、object、embed、base。保留静态纯文本 h1 供广场识别应用标题。',
   'runtime 只能是 vanilla 或 react。用户要求 React 时必须用 react。未指定时新应用默认 vanilla，修改或修复时沿用已有 runtime。',
   'react 环境已预置 React 19 和 ReactDOM 两个全局变量。使用 React.createElement 和 React.useState 等 Hooks 写普通 JavaScript，禁止 JSX、TypeScript、import、export、require、CDN 或自行打包框架。',
-  '新建 React 应用时在 html 中提供 <div id="app"><h1>应用标题</h1></div>。定义 App 组件并执行 ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(App))。修改时保持挂载点匹配。vanilla 使用原生 DOM。',
+  '首次生成或更新 html 时，在静态 h1 上设置 data-description，写一句适合公开展示的应用简介，说明用户能做什么。用用户需求所用的语言，限 60 字，不写项目 ID、改动记录、私人信息或提示词。',
+  '新建 React 应用时在 html 中提供 <div id="app"><h1 data-description="应用简介">应用标题</h1></div>，将示例中的标题和简介替换为实际内容。定义 App 组件并执行 ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(App))。修改时保持挂载点匹配。vanilla 使用原生 DOM。',
   '表单通过 submit 事件统一处理按钮和回车，调用 event.preventDefault()。其他按钮用 type="button"。用行内输入框或页面内 <dialog> 实现编辑、确认和提示，提供保存与取消。禁止调用 prompt、confirm、alert。',
   '键盘和屏幕按钮共用操作逻辑。涉及方向移动时按目标方向读写同一组坐标，保持元素相对顺序。检查无效操作是否意外改变状态。',
   '优先交付核心功能。检查窄屏布局、空状态、表单校验和计数边界。所有可见交互都应能操作。',
@@ -153,11 +168,13 @@ export async function POST(req: Request) {
   if (!token || token.length !== code.length || !timingSafeEqual(Buffer.from(code), Buffer.from(token)))
     return reply({ error: '请提供有效的演示访问码。' }, 401)
 
-  const { goal, diagnostic, files } = data
+  const { goal = '', diagnostic, files, images = [] } = data
+  if (!validImages(images))
+    return reply({ error: '参考图限 3 张 PNG、JPEG 或 WebP，每张不超过 1 MB，最长边不超过 1536 像素。' }, 400)
   if (!validRuntime(data.runtime)) return reply({ error: '运行环境只支持 vanilla 和 react。' }, 400)
   if (
     typeof goal !== 'string' ||
-    !goal.trim() ||
+    (!goal.trim() && !images.length) ||
     goal.length > 3000 ||
     (diagnostic != null && (typeof diagnostic !== 'string' || diagnostic.length > 600)) ||
     (files != null && !validSource(files))
@@ -171,6 +188,15 @@ export async function POST(req: Request) {
   try {
     const current = files ? { html: files.html, css: files.css, js: files.js } : null
     const activeRuntime = current ? resolveRuntime(current.js, data.runtime) : data.runtime
+    const text = JSON.stringify({
+      goal: goal.trim() ? goal : current ? '参考图片调整当前应用，保留已有功能。' : '参考图片生成可交互的网页应用。',
+      runtime: activeRuntime,
+      files: current,
+      diagnostic,
+    })
+    const content = images.length
+      ? [{ type: 'text', text }, ...images.map((url) => ({ type: 'image_url', image_url: { url, detail: 'auto' } }))]
+      : text
     const upstream = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       cache: 'no-store',
@@ -183,17 +209,16 @@ export async function POST(req: Request) {
         max_completion_tokens: 8000,
         parallel_tool_calls: false,
         messages: [
-          { role: 'system', content: instructions },
-          {
-            role: 'user',
-            content: JSON.stringify({ goal, runtime: activeRuntime, files: current, diagnostic }),
-          },
+          { role: 'system', content: images.length ? instructions + '\n' + imageInstructions : instructions },
+          { role: 'user', content },
         ],
         tools: [writeTool],
         tool_choice: { type: 'function', function: { name: 'write_files' } },
       }),
     })
     if (!upstream.ok) {
+      if (upstream.status === 400 && images.length)
+        return reply({ error: '模型未能处理参考图，请尝试更换图片，或确认所选模型支持图片输入。' }, 502)
       if (upstream.status === 404) {
         const body = await upstream.json().catch(() => null)
         if (body?.error?.code === 'model_not_found')
@@ -214,6 +239,9 @@ export async function POST(req: Request) {
     }
     const action = checkedAction(await upstream.json(), !current, activeRuntime)
     if (!action) return reply({ error: '未获得有效文件，请重试。' }, 502)
+    // 防止上游直接回显的参考图进入可导出、可公开发布的文件。
+    if (images.some((url) => action.summary.includes(url) || action.files.some((file) => file.content.includes(url))))
+      return reply({ error: '生成结果嵌入了参考图，已拦截。请重试。' }, 502)
     return reply(action)
   } catch {
     return reply({ error: '请求中断、超时或返回格式异常。' }, 502)

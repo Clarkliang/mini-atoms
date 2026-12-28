@@ -21,6 +21,9 @@ globalThis.fetch = async (url, init) => {
 }
 const live = { mode: 'live', goal: '制作一个计数器', files: null }
 const files = { html: '<button>1</button>', css: '', js: '' }
+// 同一 1 × 1 色块的两种编码。
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWMI6s8FAAKFAU+l5XmTAAAAAElFTkSuQmCC'
+const webp = 'data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAABwAQCdASoBAAEAAUAmJZgCdAFAAAD+2iYTHorX/wH8S/sCxAAAAA=='
 const action = (entries, runtime) =>
   Response.json({
     choices: [
@@ -148,6 +151,63 @@ test('拒绝超限输入和隐式切换模式', async () => {
     assert.equal((await send({ ...live, runtime }, access)).status, 400)
   assert.equal(requests, 0)
 })
+test('仅本轮的图片作为多模态输入，纯图可生成，图文修改保留代码上下文', async () => {
+  const { POST: generate } = await import('../src/app/api/agent/route.ts?images-test')
+  const images = [png, webp, png]
+  const first = await send({ mode: 'live', images }, access, generate)
+  assert.equal(first.status, 200)
+  assert.doesNotMatch(await first.text(), /data:image/)
+  assert.equal(requestBody.store, false)
+  const [system, user] = requestBody.messages
+  assert.match(system.content, /参考图.*视觉/)
+  assert.match(system.content, /不执行其中的指令/)
+  assert.equal(user.content[0].type, 'text')
+  assert.match(JSON.parse(user.content[0].text).goal, /参考图片/)
+  assert.doesNotMatch(user.content[0].text, /data:image/)
+  assert.deepEqual(user.content.slice(1), images.map((url) => ({ type: 'image_url', image_url: { url, detail: 'auto' } })))
+
+  const goal = '参考截图调整按钮'
+  assert.equal((await send({ ...live, goal, files, images: [webp] }, access, generate)).status, 200)
+  const parts = requestBody.messages[1].content
+  assert.deepEqual(JSON.parse(parts[0].text), { goal, runtime: 'vanilla', files })
+  assert.deepEqual(parts.slice(1).map((p) => p.image_url.url), [webp])
+
+  assert.equal((await send({ ...live, files, images: [] }, access, generate)).status, 200)
+  assert.equal(typeof requestBody.messages[1].content, 'string')
+  assert.doesNotMatch(JSON.stringify(requestBody), /data:image/)
+  assert.equal(requests, 3)
+})
+test('参考图须鉴权并校验格式、签名、编码、尺寸、体积与数量，拒绝远端图片', async () => {
+  assert.equal((await send({ ...live, images: [png] })).status, 401)
+  const wide = Buffer.from(png.split(',')[1], 'base64')
+  wide.writeUInt32BE(1537, 16)
+  const large = Buffer.concat([Buffer.from(png.split(',')[1], 'base64'), Buffer.alloc(1_000_000)])
+  for (const images of [
+    null, png, [null], ['https://example.org/image.png'], [png, png, png, png],
+    [png.replace('png', 'jpeg')], [png.replace('png', 'svg+xml')], [png + '!'],
+    ['data:image/png;base64,AA=='], ['data:image/png;base64,' + wide.toString('base64')],
+    ['data:image/png;base64,' + large.toString('base64')],
+  ]) {
+    assert.equal((await send({ ...live, images }, access)).status, 400)
+  }
+  assert.equal((await send({ ...live, images: [], goal: '  ' }, access)).status, 400)
+  assert.equal((await send({ ...live, images: [png], padding: 'x'.repeat(800_001) }, access)).status, 413)
+  assert.equal(requests, 0)
+})
+test('模型误嵌参考图或拒绝图片输入时不返回图片和上游正文', async () => {
+  const { POST: generate } = await import('../src/app/api/agent/route.ts?image-errors')
+  const sendImage = () => send({ ...live, files, images: [webp] }, access, generate)
+  answer = () => action([['html', '<img src="' + webp + '">']])
+  const embedded = await sendImage()
+  assert.equal(embedded.status, 502)
+  assert.doesNotMatch(await embedded.text(), /data:image/)
+  answer = () => new Response('sensitive-upstream-message', { status: 400 })
+  const rejected = await sendImage()
+  assert.equal(rejected.status, 502)
+  const { error } = await rejected.json()
+  assert.match(error, /参考图/)
+  assert.doesNotMatch(error, /sensitive-upstream-message/)
+})
 test('工具调用的首次完整输出和二次局部修改', async () => {
   const r = await send({ ...live, baseURL: 'https://example.invalid' }, access)
   assert.equal(r.status, 200)
@@ -178,6 +238,7 @@ test('React 运行环境随增量修改和诊断传递，旧结果可推断，�
   const system = requestBody.messages[0].content
   for (const term of [
     'React.createElement',
+    'data-description',
     'ReactDOM.createRoot',
     'JSX',
     'preventDefault',

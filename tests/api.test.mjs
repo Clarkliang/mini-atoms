@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
+import { crc32, deflateSync } from 'node:zlib'
 import test from 'node:test'
 import { createApiServer } from '../src/server/api.ts'
 
@@ -140,17 +141,55 @@ test('两个接口分别鉴权，允许前端读取业务错误，非浏览器�
   assert.equal((await http(base + '/api/github/sync', { method: 'POST' })).status, 401)
 })
 
-test('声明长度和分块上传都限制到 800,000 字节', async () => {
-  async function* chunks() {
-    yield 'x'.repeat(790000)
-    yield 'x'.repeat(10001)
+test('声明长度和分块上传均限制未附图的请求，Agent 另设 5 MB 硬上限', async () => {
+  async function* chunks(limit) {
+    yield 'x'.repeat(limit - 10_000)
+    yield 'x'.repeat(10_001)
   }
-  const fixed = await post('/api/agent', viewer, 'x'.repeat(800001))
-  const chunked = await post('/api/agent', viewer, chunks(), { duplex: 'half' })
-  for (const res of [fixed, chunked]) {
-    assert.equal(res.status, 413)
-    assert.equal(res.headers.get('access-control-allow-origin'), origin)
+  for (const [path, limit] of [['/api/agent', 800_000], ['/api/agent', 5_000_000], ['/api/github/sync', 800_000]]) {
+    const fixed = await post(path, viewer, 'x'.repeat(limit + 1))
+    const chunked = await post(path, viewer, chunks(limit), { duplex: 'half' })
+    for (const res of [fixed, chunked]) {
+      assert.equal(res.status, 413)
+      assert.equal(res.headers.get('access-control-allow-origin'), origin)
+    }
   }
+})
+
+test('独立 API 接受总量超过原上限的参考图，仅在鉴权通过后转交给模型', async (t) => {
+  // 构造一张 512 × 480 的 RGBA 空白 PNG，保留原始像素大小以验证上传边界。
+  function u32(n) {
+    const result = Buffer.alloc(4)
+    result.writeUInt32BE(n)
+    return result
+  }
+  function chunk(name, bytes) {
+    const body = Buffer.concat([Buffer.from(name), bytes])
+    return Buffer.concat([u32(bytes.length), body, u32(crc32(body))])
+  }
+  const png = Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    chunk('IHDR', Buffer.concat([u32(512), u32(480), Buffer.from([8, 6, 0, 0, 0])])),
+    chunk('IDAT', deflateSync(Buffer.alloc((512 * 4 + 1) * 480), { level: 0 })),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+  const image = 'data:image/png;base64,' + png.toString('base64')
+  const images = [image, image, image]
+  const body = JSON.stringify({ mode: 'live', goal: '参考布局', images })
+  assert.ok(body.length > 3_900_000 && body.length < 5_000_000)
+  const files = ['html', 'css', 'js'].map((name) => ({ name, content: name === 'html' ? '<p>完成</p>' : '' }))
+  const fn = { name: 'write_files', arguments: JSON.stringify({ runtime: 'vanilla', summary: '完成', files }) }
+  const model = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ choices: [{ message: { tool_calls: [{ function: fn }] } }] }),
+  )
+  assert.equal((await post('/api/agent', owner, body)).status, 401)
+  assert.equal(model.mock.callCount(), 0)
+  const result = await post('/api/agent', viewer, body)
+  assert.equal(result.status, 200)
+  assert.deepEqual((await result.json()).files, files)
+  assert.equal(model.mock.callCount(), 1)
+  const { messages } = JSON.parse(model.mock.calls[0].arguments[1].body)
+  assert.deepEqual(messages[1].content.slice(1).map((p) => p.image_url.url), images)
 })
 
 test('客户端中断生成时会取消在途的模型请求', { timeout: 5000 }, async (t) => {

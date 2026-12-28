@@ -6,29 +6,57 @@ const escape = (s: string) =>
 const decode = (s: string) =>
   s.replaceAll('&quot;', '"').replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&amp;', '&')
 
+export function missingDescription({ id, description }: Pick<GalleryEntry, 'id' | 'description'>) {
+  const text = description.trim()
+  return !text || text === '应用简介' || text === id || text === '项目 ' + id || text === '项目 ID · ' + id
+}
+
+// 旧版广场的 catalog 可能仍含空串。卡片和导入列表共用同一显示规则。
+export function galleryDescription(app: GalleryEntry) {
+  if (!missingDescription(app)) return app.description.trim()
+  return app.title === app.id || app.title === 'Mini Atoms · ' + app.id || app.title === '未命名应用'
+    ? '在浏览器中直接体验，无需安装。'
+    : '在浏览器中体验「' + app.title + '」，无需安装。'
+}
+
+// 旧 React 页面常只有挂载点和标题。只识别用户脚本中静态的说明段落，不运行代码或求值表达式。
+function reactIntro(doc: string) {
+  const script = doc.match(/<script defer src="data:text\/javascript;charset=utf-8;base64,([\w+/=]{1,220000})"><\/script>\s*<\/head>/i)
+  if (!script) return ''
+  try {
+    const bytes = Uint8Array.from(atob(script[1]), (c) => c.charCodeAt(0))
+    const js = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    const paragraphs = /\bReact\.createElement\(\s*['"]p['"]\s*,\s*(null|\{[^{}]{0,200}\})\s*,\s*(["'])([^"'\\\r\n]{4,240})\2\s*\)/g
+    for (const [, props, , text] of js.matchAll(paragraphs)) {
+      if (/\b(?:subtitle|description|tagline|intro|hint)\b/i.test(props) ||
+          /^(?:使用|通过|支持|输入|选择|点击|记录|管理|拖动|按下|use |press |click )/i.test(text)) return text
+    }
+  } catch {
+    // 无法识别的早期打包格式仍可展示标题。
+  }
+  return ''
+}
+
 // 只索引网页已公开的标题和简短介绍，不读取工作台中的命名、提示词和聊天记录。
 export function galleryEntry(id: string, page: string, sha: string): GalleryEntry {
   const doc = decode(page.match(/\bsrcdoc="([^"]*)"/)?.[1] ?? '')
+  const body = (doc.match(/<body\b[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? doc)
+    .replace(/<!--[\s\S]*?-->|<(script|style|template)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
   const plain = (s: string) =>
-    decode(
-      s
-        .replace(/<[^>]{1,500}>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim(),
-    )
-  const heading = doc.match(/<h1\b[^>]*>([\s\S]{1,500}?)<\/h1>/i)
-  const title = heading && plain(heading[1])
-  const afterTitle = heading ? doc.slice((heading.index ?? 0) + heading[0].length) : ''
-  const intro =
-    doc.match(/<p\b[^>]{0,250}\b(?:subtitle|description|tagline)\b[^>]*>([\s\S]{1,500}?)<\/p>/i) ??
-    afterTitle.match(/^\s*<p\b[^>]*>([\s\S]{1,500}?)<\/p>/i)
+    decode(s.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]{1,500}>/g, '').replace(/&nbsp;/gi, ' ')).replace(/\s+/g, ' ').trim()
+  const heading = body.match(/<h1\b([^>]*)>([\s\S]{1,500}?)<\/h1>/i)
+  const afterTitle = heading ? body.slice((heading.index ?? 0) + heading[0].length) : ''
   const fallback = decode(page.match(/<title>([^<]+)<\/title>/)?.[1] ?? '')
-  return {
-    id,
-    title: [...(title || fallback || id)].slice(0, 72).join(''),
-    description: [...plain(intro?.[1] || '')].slice(0, 120).join(''),
-    sha,
-  }
+  const title = plain(heading?.[2] ?? '') || (fallback === 'Mini Atoms · ' + id ? '' : fallback) || '未命名应用'
+  const explicit = heading?.[1].match(/\sdata-description\s*=\s*(["'])(.{1,500}?)\1/i)?.[2]
+  const subtitle = body.match(/<(p|div|span|small)\b[^>]{0,250}\b(?:subtitle|description|tagline|intro|lead)\b[^>]*>([\s\S]{1,500}?)<\/\1>/i)
+  const first = afterTitle.match(/^\s*<p\b[^>]*>([\s\S]{1,500}?)<\/p>/i)
+  const hint = body.match(/<p\b[^>]{0,250}\b(?:hint|instructions|tips)\b[^>]*>([\s\S]{1,500}?)<\/p>/i)
+  const intro = [explicit, subtitle?.[2], first?.[1], hint?.[1]]
+    .map((s) => plain(s ?? ''))
+    .find((text) => text !== title && !missingDescription({ id, description: text }))
+  const entry = { id, title: [...title].slice(0, 72).join(''), description: intro || reactIntro(doc), sha }
+  return { ...entry, description: [...galleryDescription(entry)].slice(0, 120).join('') }
 }
 
 function checked(entries: GalleryEntry[]) {
@@ -169,7 +197,9 @@ function artwork() {
   </defs></svg>`
 }
 
-function card({ id, title, description }: GalleryEntry) {
+function card(app: GalleryEntry) {
+  const { id, title } = app
+  const description = galleryDescription(app)
   const text = title + ' ' + description
   const cover = /旅[行游]|行程|trip|travel/i.test(text)
     ? 'travel'
@@ -185,7 +215,7 @@ function card({ id, title, description }: GalleryEntry) {
   const hash = [...id].reduce((a, b) => (31 * a + b.charCodeAt(0)) >>> 0, 0)
   return `<a class="card" data-id="${id}" href="./${id}/">
     <div class="cover"><svg aria-hidden="true" viewBox="0 0 600 280" style="--paper:${colors[hash % colors.length]}"><use href="#${cover}"/></svg></div>
-    <div class="info"><div><h2>${escape(title)}</h2><p>${escape(description || '项目 ' + id)}</p></div><span class="open">${arrow}</span></div>
+    <div class="info"><div><h2>${escape(title)}</h2><p>${escape(description)}</p></div><span class="open">${arrow}</span></div>
   </a>`
 }
 

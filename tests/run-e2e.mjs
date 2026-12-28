@@ -49,7 +49,7 @@ try {
   if (!ready) throw new Error('请先执行 npm run build 并检查本地服务。')
   const test = spawn(
     process.execPath,
-    ['--test', '--test-concurrency=1', 'tests/studio.e2e.mjs', 'tests/generation.e2e.mjs'],
+    ['--test', '--test-concurrency=1', 'tests/studio.e2e.mjs', 'tests/generation.e2e.mjs', 'tests/images.e2e.mjs'],
     { stdio: 'inherit', env: { ...process.env, STUDIO_URL: url } },
   )
   const [exit] = await once(test, 'exit')

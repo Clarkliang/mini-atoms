@@ -410,6 +410,66 @@ test('React 的两个入口内置同一份运行库，源码可重导入，旧�
   assert.ok(calls.every((c) => c.action.startsWith('GET ')))
 })
 
+test('简介优先使用公开描述，兼容非相邻提示和仅有挂载点的 React 页面', () => {
+  function entry(html, js = '') {
+    const page = pagesDocument('abc-123', { html, css: '', js })
+    return galleryEntry('abc-123', page, blob(page))
+  }
+  const explicit = entry('<h1 data-description="制定计划 &amp; 回看进度">计划</h1><p>旧说明</p>')
+  assert.equal(explicit.title, '计划')
+  assert.equal(explicit.description, '制定计划 & 回看进度')
+  assert.equal(entry('<h1>清单</h1><form></form><p class="hint">回车添加，<b>本地保存</b>。</p>').description,
+    '回车添加，本地保存。')
+  assert.equal(entry('<h1>日历</h1><div class="subtitle">按日期管理日程。</div>').description, '按日期管理日程。')
+  const root = '<div id="app"><h1>手账</h1></div>'
+  const react = entry(root, [
+    'throw new Error("不能运行")',
+    'React.createElement("p", null, active ? "错误提示" : "其他状态")',
+    'React.createElement("p", null, "使用日历查看每日记录。")',
+  ].join('\n'))
+  assert.equal(react.description, '使用日历查看每日记录。')
+  for (const app of [
+    entry(root, 'const message = "不要提取这段文本"'),
+    entry('<h1>清单</h1><div class="empty"><p>暂无数据</p></div>'),
+    entry('<button>开始</button>'),
+  ]) {
+    assert.ok(app.description)
+    assert.doesNotMatch(app.description, /abc-123|暂无数据|不要提取/)
+  }
+})
+
+test('发布时按原顺序补齐旧广场的空简介，保留有效缓存，重试不再读取旧应用', async () => {
+  remote.pages = site
+  const todo = pagesDocument('todo', { ...files, html: '<h1>清单</h1><form></form><p class="hint">回车添加任务。</p>' })
+  const book = pagesDocument('book', { ...files, html: '<h1>书架</h1><p>书籍分类。</p>' })
+  const clock = pagesDocument('clock', { ...files, html: '<h1>时钟</h1><p>设定专注时间。</p>' })
+  const cached = galleryEntry('book', book, blob(book))
+  remote.siteFiles = {
+    'book/index.html': book,
+    'clock/index.html': clock,
+    'todo/index.html': todo,
+    'index.html': galleryDocument([
+      { id: 'todo', title: '清单', description: '', sha: blob(todo) },
+      cached,
+      { id: 'clock', title: '时钟', description: '项目 clock', sha: blob(clock) },
+    ]),
+  }
+  const result = await (await post(pagesInput)).json()
+  assert.equal(result.previewUrl, previewUrl)
+  const cards = readGallery(remote.siteFiles['index.html'])
+  assert.deepEqual(cards.map((card) => card.id), ['cafe', 'todo', 'book', 'clock'])
+  assert.equal(cards[1].description, '回车添加任务。')
+  assert.deepEqual(cards[2], cached)
+  assert.equal(cards[3].description, '设定专注时间。')
+  assert.ok(!calls.some((c) => c.action === 'GET /git/blobs/' + cached.sha))
+  assert.deepEqual(remote.siteChanges.map((change) => change.path), ['cafe/index.html', 'index.html'])
+  sourceAlreadyPushed()
+  const retry = await (await post(pagesInput)).json()
+  assert.equal(retry.previewUrl, previewUrl)
+  assert.ok(calls.every((c) => c.action.startsWith('GET ')))
+  for (const card of cards) assert.ok(!calls.some((c) => c.action === 'GET /git/blobs/' + card.sha))
+})
+
 test('发布项目和广场只更新一次分支，保留其他项目，重复发布只读', async () => {
   remote.pages = site
   const other = pagesDocument('Trip_2', { ...files, html: '<h1>旅行规划</h1><p>安排行程</p>' })

@@ -1,5 +1,6 @@
 @import './workbench.css';
 @import './import-project.css';
+@import './reference-images.css';
 
 :root {
   color-scheme: light;
@@ -177,6 +178,15 @@ a svg {
 .brand svg {
   transform: rotate(13deg);
 }
+.projectBoot,
+[data-project-boot] .home {
+  display: none;
+}
+[data-project-boot] .projectBoot {
+  display: flex;
+  background: #fff;
+  color: var(--muted);
+}
 .home {
   min-height: 100vh;
   min-height: 100svh;
@@ -286,6 +296,34 @@ a svg {
 .composer:focus-within {
   border-color: #a4b6c9;
 }
+.composer.imageDrop {
+  outline: 2px dashed var(--blue);
+  outline-offset: -4px;
+  background: #f1f6ff;
+}
+.composerBar .addImage {
+  border: 1px solid #dfe3e9;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+}
+.heroBox .addImage {
+  width: 36px;
+  height: 36px;
+}
+.composerBar .addImage svg {
+  width: 19px;
+  height: 19px;
+}
+.attachmentHint {
+  margin: 0 4px 8px;
+  font-size: 12px;
+  color: #667386;
+  text-align: left;
+}
+.attachmentHint[role='alert'] {
+  color: #af3f20;
+}
 .heroBox {
   padding: 22px 20px 17px;
   border-radius: 26px;
@@ -327,21 +365,6 @@ textarea::placeholder {
 .composerBar {
   gap: 9px;
   margin-top: 5px;
-}
-.composerBar .add {
-  border-radius: 50%;
-  border: 1px solid #e0e3e7;
-  color: #262f3a;
-  width: 32px;
-  height: 32px;
-}
-.heroBox .add {
-  width: 36px;
-  height: 36px;
-}
-.composerBar .add svg {
-  width: 19px;
-  height: 19px;
 }
 .engine {
   gap: 5px;
@@ -441,10 +464,11 @@ dialog::backdrop {
   padding: 23px 25px 25px;
 }
 .modalHead {
-  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 18px;
 }
 .modalHead h2 {
+  margin-right: auto;
   font-size: 19px;
   letter-spacing: -0.02em;
 }
@@ -759,13 +783,13 @@ form .publishedApp {
   .heroBox .composerBar {
     gap: 5px;
   }
+  .heroBox .addImage {
+    width: 32px;
+    height: 32px;
+  }
   .heroBox .go {
     width: 37px;
     height: 37px;
-  }
-  .heroBox .add {
-    width: 32px;
-    height: 32px;
   }
   .heroBox .sample {
     gap: 5px;
@@ -888,16 +912,6 @@ form .publishedApp {
   color: #687486;
   font-size: 13px;
 }
-.importExample {
-  font-size: 13px;
-  color: #556372;
-  border-radius: 10px;
-  padding: 9px 12px;
-  gap: 4px;
-}
-.importExample:hover {
-  background: #f2f5f8;
-}
 .runDemo {
   font-size: 15px;
   height: 43px;
@@ -912,6 +926,11 @@ form .publishedApp {
   font-size: 13px;
   gap: 6px;
   line-height: 1.7;
+}
+.connectionHint {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
 }
 .demoFoot button,
 .demoFoot a {
@@ -935,15 +954,6 @@ form .publishedApp {
     font-size: 16px;
     min-height: 5.25em;
     margin: 16px 3px 23px;
-  }
-  .importExample {
-    padding: 8px;
-    border: 1px solid #e2e6ec;
-    border-radius: 50%;
-    margin-right: 5px;
-  }
-  .importExample span {
-    display: none;
   }
   .demoAuthor {
     font-size: 14px;

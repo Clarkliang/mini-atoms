@@ -26,9 +26,11 @@ import type { AppFiles } from '@/lib/preview'
 import { reading, readingUrl, samples, sourceUrl } from '@/lib/runner'
 import CodeView from './CodeView'
 import { Alex, Brand, Composer, type ComposerProps } from './Controls'
+import { ReferenceImages } from './ReferenceImages'
 
 export type RunInfo = {
   goal: string
+  images?: string[]
   mode: Snapshot['mode']
   begin: number
   phase: 'working' | 'checking' | 'saving'
@@ -77,7 +79,10 @@ function Progress({ info }: { info: RunInfo }) {
   }, [])
   return (
     <div className="log">
-      <div className="userMsg">{info.goal}</div>
+      <div className="userMsg">
+        {info.images && <ReferenceImages images={info.images} />}
+        {info.goal}
+      </div>
       <div className="author">
         <Alex />
         Alex <small>{typeLabel[info.mode]}</small>
@@ -98,6 +103,16 @@ function Progress({ info }: { info: RunInfo }) {
       {info.written.length > 0 && <small>已写入 {info.written.length} 个文件</small>}
     </div>
   )
+}
+
+function SavedReferences({ images }: { images: Blob[] }) {
+  const [urls, setUrls] = useState<string[]>([])
+  useEffect(() => {
+    const next = images.map((blob) => URL.createObjectURL(blob))
+    setUrls(next)
+    return () => next.forEach((url) => URL.revokeObjectURL(url))
+  }, [images])
+  return <ReferenceImages images={urls} />
 }
 
 function Version({
@@ -122,7 +137,12 @@ function Version({
     (version.mode === 'sample' ? samples : version.mode === 'replay' ? reading : [])[parent ? 1 : 0]
   return (
     <article className="log">
-      {goal && <div className="userMsg">{goal}</div>}
+      {(goal || version.referenceImages) && (
+        <div className="userMsg">
+          {version.referenceImages && <SavedReferences images={version.referenceImages} />}
+          {goal}
+        </div>
+      )}
       <div className="author">
         <Alex />
         Alex{' '}
@@ -207,6 +227,7 @@ export default function Workbench(p: Props) {
   const timeline = useRef<HTMLDivElement>(null)
   const { active, compose, run, versions } = p
   const locked = !!compose.busy
+  const showComposer = p.live || compose.connecting
   useEffect(() => {
     const el = timeline.current
     if (el) el.scrollTop = el.scrollHeight
@@ -268,7 +289,7 @@ export default function Workbench(p: Props) {
             <Github size={17} />
             <span>{p.published ? '已发布' : '发布'}</span>
           </button>
-        ) : (
+        ) : compose.connecting ? null : (
           <a
             className="btn black repoButton"
             href={sourceUrl}
@@ -349,13 +370,13 @@ export default function Workbench(p: Props) {
             )}
           </div>
           <div className="chatBottom">
-            {p.live && canUpgrade && !locked && (
+            {showComposer && canUpgrade && !locked && (
               <button className="upgrade" onClick={upgrade}>
                 <WandSparkles size={15} />
                 {upgradeLabel}
               </button>
             )}
-            {p.live ? (
+            {showComposer ? (
               <Composer {...compose} />
             ) : locked ? (
               <div className="demoBusy">

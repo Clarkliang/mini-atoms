@@ -58,7 +58,11 @@ test('Pages 子路径和独立 API：断线重连、保留预览、跨域生成 
   page.on('pageerror', (err) => errors.push(err.message))
   const btn = (name) => page.getByRole('button', { name, exact: true })
   const frame = page.frameLocator('div:not([inert]) > iframe[title="应用预览"]')
-  await page.goto(url)
+  const initial = await page.goto(url)
+  // 静态首屏应直接给出需求输入框，即使服务随后被判定为离线。
+  const html = await initial.text()
+  assert.match(html, /aria-label="描述应用"/)
+  assert.doesNotMatch(html, /aria-label="选择演示项目"|正在连接生成服务/)
   await btn('重新连接').waitFor()
   assert.ok(await page.evaluate(() => performance.getEntriesByType('resource').some(
     r => r.name.includes('/mini-atoms/_next/static/media/meadow.') && r.transferSize > 0,
@@ -74,8 +78,26 @@ test('Pages 子路径和独立 API：断线重连、保留预览、跨域生成 
   api.listen(14321, '127.0.0.1')
   t.after(() => { api.close(); api.closeAllConnections() })
   await once(api, 'listening')
+  // 控制浏览器时钟，避免 CI 机器的运行速度影响 1.5 秒边界。
+  await page.clock.install()
+  await page.clock.pauseAt(new Date(Date.now() + 60_000))
+  const connecting = page.getByText(/正在连接生成服务/)
+  const retry = page.waitForRequest('http://127.0.0.1:14321/api/capabilities')
   await btn('重新连接').click()
+  await retry
+  const prompt = page.getByLabel('描述应用')
+  await prompt.fill('等待期间输入的需求')
+  await page.clock.runFor(1499)
+  assert.equal(await page.locator('.demoBox').isVisible(), false)
+  assert.equal(await connecting.isVisible(), false)
+  assert.ok(await btn('生成应用').isDisabled())
+  await page.clock.runFor(2)
+  await connecting.waitFor()
+  assert.equal(await prompt.inputValue(), '等待期间输入的需求')
+  await page.clock.resume()
   await btn('体验示例').click()
+  await btn('体验外带升级').click()
+  await frame.locator('label[for="pack"]').waitFor()
   await frame.locator('#more').click()
   ready.resolve()
   await btn('发布到 GitHub').click()
@@ -91,6 +113,21 @@ test('Pages 子路径和独立 API：断线重连、保留预览、跨域生成 
   await page.getByPlaceholder('输入 DEMO_ACCESS_CODE').fill(access)
   await btn('确认并生成').click()
   await frame.getByText('跨域生成成功').waitFor()
+
+  // 在 React 接管前就开始逐帧检查，允许首页 DOM 存在，但不能闪现在项目上。
+  await page.addInitScript(() => {
+    if (window !== top) return
+    window.homeFlashed = false
+    function observe() {
+      const home = document.querySelector('.home')
+      if (home?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) window.homeFlashed = true
+      if (!document.querySelector('iframe[title="应用预览"]')) requestAnimationFrame(observe)
+    }
+    requestAnimationFrame(observe)
+  })
+  await page.reload()
+  await frame.getByText('跨域生成成功').waitFor()
+  assert.equal(await page.evaluate(() => window.homeFlashed), false)
   for (const path of ['/api/agent', '/api/github/sync']) {
     assert.ok(traffic.includes('OPTIONS ' + path))
     assert.ok(traffic.includes('POST ' + path))

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, ChevronRight, FileCode2, Globe, LoaderCircle, Upload } from 'lucide-react'
-import type { GalleryEntry } from '@/lib/pages-gallery'
+import { galleryDescription, type GalleryEntry } from '@/lib/pages-gallery'
 import { galleryUrl } from '@/lib/pages-url'
 import {
   fetchGallery,
@@ -291,7 +291,7 @@ function PublishedPicker({
               </span>
               <span>
                 <b>{app.title}</b>
-                <small>{app.description || ('项目 ID · ' + app.id.slice(0, 12) + (app.id.length > 12 ? '…' : ''))}</small>
+                <small>{galleryDescription(app)}</small>
               </span>
               <ChevronRight size={16} />
             </button>

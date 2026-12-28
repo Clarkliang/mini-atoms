@@ -8,7 +8,15 @@ export const metadata: Metadata = {
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="zh-CN">
+    <html lang="zh-CN" suppressHydrationWarning>
+      <head>
+        {/* 同一份静态 HTML 服务首页和项目页。浏览器解析正文前先识别项目链接。 */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: "if(location.hash.startsWith('#project/'))document.documentElement.dataset.projectBoot=''",
+          }}
+        />
+      </head>
       <body>{children}</body>
     </html>
   )

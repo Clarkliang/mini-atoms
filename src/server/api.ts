@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { POST as generate } from '../app/api/agent/route.ts'
 import { POST as publish } from '../app/api/github/sync/route.ts'
 import { capabilities } from './capabilities.ts'
+import { maxAgentBytes } from './reference-images.ts'
 
 function webOrigin() {
   const value = process.env.ATOMS_WEB_ORIGIN
@@ -57,7 +58,7 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, allowed: stri
     if (!res.writableEnded) controller.abort()
   })
 
-  const limit = 800_000
+  const limit = path === '/api/agent' ? maxAgentBytes : 800_000
   const chunks: Buffer[] = []
   let size = 0
   if (Number(req.headers['content-length']) > limit) return error(413, '请求过大。')

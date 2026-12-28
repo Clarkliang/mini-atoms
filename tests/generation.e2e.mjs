@@ -86,26 +86,38 @@ test('模拟实时工具调用、增量修改、启动修复、停止、重试�
     await btn('确认并生成').click()
     await preview.click()
     assert.equal(await preview.innerText(), '1')
+    const shot = { name: 'counter.png', mimeType: 'image/png', buffer: await preview.screenshot() }
+    const attach = async () => {
+      await page.locator('.composer input[type=file]').setInputFiles(shot)
+      await btn('移除参考图 1').waitFor()
+    }
     action = 'break'
+    await attach()
     await send('每次加 2')
     await btn('查看版本 2').waitFor()
     assert.equal(requests.length, 3)
     assert.equal(requests[1].files.js, js)
+    assert.equal(requests[1].images.length, 1)
+    assert.equal(requests[2].images, undefined)
     assert.match(requests[2].diagnostic, /测试启动错误/)
     await preview.click()
     assert.equal(await preview.innerText(), '2')
     action = 'wait'
+    await attach()
     await send('取消这条')
     await btn('停止生成').waitFor()
     await page.waitForFunction(() => document.querySelector('.progress') !== null)
     await btn('停止生成').click()
     release?.()
     await btn('发送修改').waitFor()
+    await btn('移除参考图 1').click()
     assert.equal(requests.filter((r) => r.goal === '取消这条').length, 1)
     assert.equal(await preview.innerText(), '2')
     action = 'error'
     await send('保留原有界面')
     await page.getByText('模拟服务失败', { exact: false }).waitFor()
+    assert.equal(requests[3].images.length, 1)
+    assert.equal(requests[4].images, undefined)
     assert.deepEqual(
       requests.map((r) => r.goal),
       ['测试计数器', '每次加 2', '每次加 2', '取消这条', '保留原有界面'],
@@ -199,6 +211,8 @@ test('模拟实时工具调用、增量修改、启动修复、停止、重试�
     await btn('导出源码').click()
     const dl = await saved
     await btn('返回首页').click()
+    assert.equal(await btn('导入项目').count(), 0)
+    await btn('我的项目').click()
     await btn('导入项目').click()
     const chooser = page.waitForEvent('filechooser')
     await btn('选择文件').click()
@@ -267,6 +281,7 @@ test('从广场或应用地址导入前先确认，导入后保留原项目', { 
   const btn = (name) => page.getByRole('button', { name, exact: true })
   const preview = page.frameLocator('div:not([inert]) > iframe[title="应用预览"]').locator('#count')
   const published = async () => {
+    await btn('我的项目').click()
     await btn('导入项目').click()
     await btn('已发布的应用').click()
     await btn('导入 计数器').waitFor()
@@ -281,6 +296,13 @@ test('从广场或应用地址导入前先确认，导入后保留原项目', { 
   assert.equal(await preview.innerText(), '1')
   const original = page.url()
   assert.match(original, /#project\/[\da-f-]+$/)
+  assert.equal(await btn('导入项目').count(), 0)
+  await btn('返回首页').click()
+  await btn('我的项目').click()
+  await btn('导入项目').click()
+  await btn('关闭').click()
+  await page.getByRole('dialog', { name: '我的项目' }).waitFor()
+  await btn('关闭').click()
   await published()
   const input = page.getByLabel('应用链接或项目 ID')
   await input.fill('https://example.invalid/mini-atoms-projects/counter/')
@@ -291,8 +313,8 @@ test('从广场或应用地址导入前先确认，导入后保留原项目', { 
   await input.fill(site + 'counter/')
   await btn('读取源码').click()
   await btn('信任并运行').waitFor()
-  assert.equal(page.url(), original)
-  assert.equal(await preview.innerText(), '1')
+  assert.equal(page.url(), url + '/')
+  assert.equal(await preview.count(), 0)
   await btn('信任并运行').click()
   await page.waitForURL((u) => u.href !== original && u.hash.startsWith('#project/'))
   assert.equal(await preview.innerText(), '0')

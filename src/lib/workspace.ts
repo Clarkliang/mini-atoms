@@ -23,6 +23,7 @@ type RequestStep = (context: {
 export type RunOptions = {
   repair?: boolean
   title?: string
+  referenceImages?: Blob[]
   onStage?: (stage: 'checking' | 'saving') => void
 }
 const names = ['html', 'css', 'js'] as const
@@ -272,6 +273,7 @@ export function createWorkspace(
               expectedRevision: revision,
               parentId,
               files: draft,
+              referenceImages: options.referenceImages,
               title: options.title === '新建应用' && heading ? heading : options.title,
               summary: change.summary.slice(0, 160),
               mode: change.mode,

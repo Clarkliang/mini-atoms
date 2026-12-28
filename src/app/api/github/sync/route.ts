@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { resolveRuntime, serializeSource } from '../../../../lib/app-runtime.ts'
 import { pagesUrl } from '../../../../lib/pages-url.ts'
 import { pageMarker, pagesDocument, sourceDocument } from '../../../../lib/pages-document.ts'
-import { galleryDocument, galleryEntry, readGallery } from '../../../../lib/pages-gallery.ts'
+import { galleryDocument, galleryEntry, missingDescription, readGallery } from '../../../../lib/pages-gallery.ts'
 import { publishingConfig } from '../../../../server/capabilities.ts'
 
 export const runtime = 'nodejs'
@@ -218,7 +218,7 @@ export async function POST(req: Request) {
     )
       return '目标路径已有其他网页，已停止覆盖。请检查 gh-pages 分支。'
 
-    // 从实际发布的文件恢复漏项，删除失效链接。未变的条目复用元数据，不逐个请求应用。
+    // 从实际发布的文件恢复漏项，删除失效链接。旧版空简介仅回填一次，原位更新保留卡片顺序。
     const apps = new Map(
       entries
         .filter(({ id, sha }) => {
@@ -233,13 +233,15 @@ export async function POST(req: Request) {
         name !== id + '/index.html' ||
         !idPattern.test(id) ||
         id === projectId ||
-        apps.has(id) ||
         file.type !== 'blob' ||
         file.mode !== '100644'
       )
         continue
+      const cached = apps.get(id)
+      if (cached && !missingDescription(cached)) continue
       const page = await readBlob(file)
       if (page.startsWith(pageMarker(id))) apps.set(id, galleryEntry(id, page, file.sha))
+      else apps.delete(id)
     }
     const current = galleryEntry(projectId, html, expected)
     const cards = apps.has(projectId)

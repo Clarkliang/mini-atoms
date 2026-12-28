@@ -74,6 +74,52 @@ function restore(page, projectId = 'my-project') {
   )
 }
 
+test('旧项目升级保留版本，参考图按版本独立存储，删除项目时一并清理', async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+  t.after(() => browser.close())
+  const page = await openTab(await browser.newContext())
+  const result = await step(page, async () => {
+    const files = { html: '<h1>旧应用</h1>', css: '', js: '' }
+    await new Promise((resolve, reject) => {
+      const req = indexedDB.open('mini-atoms-projects', 1)
+      req.onupgradeneeded = () => {
+        const db = req.result
+        db.createObjectStore('projects', { keyPath: 'id' })
+          .put({ id: 'old', headId: 'v1', title: '旧项目', revision: 1 })
+        const versions = db.createObjectStore('versions', { keyPath: 'id' })
+        versions.createIndex('byProject', 'projectId')
+        versions.put({ id: 'v1', projectId: 'old', number: 1, parentId: null, mode: 'live', files })
+      }
+      req.onerror = () => reject(req.error)
+      req.onsuccess = () => { req.result.close(); resolve() }
+    })
+    const store = await import('/project-store')
+    const old = await store.readHistory('old')
+    const save = (id) => store.saveSnapshot({
+      projectId: id, expectedRevision: id === 'old' ? 1 : 0, parentId: id === 'old' ? 'v1' : null,
+      mode: 'live', files, summary: '测试', referenceImages: [new Blob([id], { type: 'image/png' })],
+    })
+    await save('old')
+    await save('other')
+    const { versions } = await store.readHistory('old')
+    await store.deleteProject('old', 2)
+    const count = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('mini-atoms-projects')
+      req.onerror = () => reject(req.error)
+      req.onsuccess = () => {
+        const db = req.result
+        const tx = db.transaction('references')
+        const refs = tx.objectStore('references').count()
+        tx.oncomplete = () => { db.close(); resolve(refs.result) }
+      }
+    })
+    return [old.project.title, versions[0].files.html, !!versions[0].referenceImages,
+      await versions[1].referenceImages[0].text(), count,
+      await (await store.readHistory('other')).versions[0].referenceImages[0].text()]
+  })
+  assert.deepEqual(result, ['旧项目', '<h1>旧应用</h1>', false, 'old', 1, 'other'])
+})
+
 test('预览切换、取消、修复、分支保存与跨标签冲突', async () => {
   const browser = await chromium.launch({
     headless: true,

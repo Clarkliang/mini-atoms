@@ -13,6 +13,7 @@ test('应用列表支持移动端搜索和按项目 ID 跳转，未点击时不�
   const root = 'https://example.invalid/mini-atoms-projects/'
   const body = galleryDocument([
     { id: 'Trip_2', title: '旅行规划', description: '拆分预算，安排每日行程' },
+    { id: 'legacy-42', title: '旧应用', description: '' },
     { id: 'book-3', title: '纸间', description: '阅读 & "</script><script>window.injected=true</script>' },
   ])
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
@@ -34,6 +35,12 @@ test('应用列表支持移动端搜索和按项目 ID 跳转，未点击时不�
     const search = page.getByRole('searchbox')
     await trip.waitFor()
     await book.waitFor()
+    const legacy = page.locator('a[href="./legacy-42/"]')
+    assert.doesNotMatch(await legacy.innerText(), /legacy-42/)
+    await search.fill('legacy-42')
+    await legacy.waitFor()
+    await trip.waitFor({ state: 'hidden' })
+    await search.clear()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     for (const [query, match, other] of [
       ['纸间', book, trip],

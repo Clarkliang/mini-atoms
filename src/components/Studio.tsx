@@ -5,8 +5,9 @@ import { createWorkspace, exportSource } from '@/lib/workspace'
 import { listProjects, type Snapshot } from '@/lib/project-store'
 import { createGitHubSync } from '@/lib/github-sync'
 import { hasRemoteApi, remoteCapabilities } from '@/lib/api-client'
+import { referenceBlob } from '@/lib/reference-images'
 import { describe, downloadSource, messageOf, requestChange, titleFor, type Job } from '@/lib/runner'
-import { Home, Notice } from './Controls'
+import { Brand, Home, Notice, type Connection } from './Controls'
 import { AccessDialog, ProjectList, PublishDialog, RenameDialog } from './Dialogs'
 import ImportProject from './ImportProject'
 import Workbench, { type RunInfo } from './Workbench'
@@ -18,9 +19,12 @@ const projectFromHash = () => location.hash.match(/^#project\/([a-zA-Z0-9_-]{1,8
 
 export default function Studio(initial: { live: boolean; repo: string }) {
   const [{ live, repo }, setFeatures] = useState(initial)
-  const [connection, setConnection] = useState<'loading' | 'ready' | 'failed'>(hasRemoteApi ? 'loading' : 'ready')
-  const [project, setProject] = useState<ProjectRef | null>(null)
+  const [connection, setConnection] = useState<Connection>(hasRemoteApi ? 'checking' : 'ready')
+  const checking = connection === 'checking' || connection === 'slow'
+  // undefined 表示首次路由尚未确认，null 才是首页。
+  const [project, setProject] = useState<ProjectRef | null>()
   const [input, setInput] = useState('')
+  const [images, setImages] = useState<string[]>([])
   const [dialog, setDialog] = useState<Dialog>(null)
   const [pending, setPending] = useState<Job | null>(null)
   const [code, setCode] = useState('')
@@ -42,19 +46,30 @@ export default function Studio(initial: { live: boolean; repo: string }) {
   const sync = useRef<ReturnType<typeof createGitHubSync> | null>(null)
   const ticket = useRef(0)
 
-  // 首屏和示例不等待 Render 唤醒，连接完成时也不重建已经打开的工作区。
+  // 直接发起请求，只延迟提示。checking → slow 不会重启请求。
   useEffect(() => {
-    if (connection !== 'loading') return
+    if (!checking) return
     const controller = new AbortController()
-    remoteCapabilities(controller.signal).then((features) => {
-      if (controller.signal.aborted) return
-      setFeatures(features)
-      setConnection('ready')
-    }).catch(() => {
-      if (!controller.signal.aborted) setConnection('failed')
-    })
-    return () => controller.abort()
-  }, [connection])
+    const timer = window.setTimeout(() => setConnection('slow'), 1500)
+    remoteCapabilities(controller.signal)
+      .then((features) => {
+        if (controller.signal.aborted) return
+        setFeatures(features)
+        setConnection('ready')
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setConnection('failed')
+      })
+      .finally(() => window.clearTimeout(timer))
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [checking])
+
+  useEffect(() => {
+    if (project !== undefined) delete document.documentElement.dataset.projectBoot
+  }, [project])
 
   function close() {
     setDialog(null)
@@ -76,6 +91,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     setRecords({})
     setRun(null)
     setInput('')
+    setImages([])
     setError('')
     setRuntime('')
     setToast('')
@@ -103,10 +119,13 @@ export default function Studio(initial: { live: boolean; repo: string }) {
         history.replaceState(null, '', location.pathname)
         setToast('当前浏览器没有这个项目。')
       } catch (e) {
-        if (alive) setToast(messageOf(e))
+        if (!alive || projectFromHash() !== id) return
+        await go(null, null, false)
+        if (alive && projectFromHash() === id) setToast(messageOf(e))
       }
     }
     if (projectFromHash()) void navigate()
+    else setProject(null)
     const back = () => {
       void navigate()
     }
@@ -196,6 +215,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     let info: RunInfo = {
       mode: job.mode,
       goal: describe(job),
+      images: job.mode === 'live' ? job.images : undefined,
       begin,
       phase: 'working',
       written: [],
@@ -206,6 +226,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
       if (current()) setRun(info)
     }
     setInput('')
+    setImages([])
     setWorking(true)
     setRun(info)
     setError('')
@@ -220,10 +241,15 @@ export default function Studio(initial: { live: boolean; repo: string }) {
           update({ written: change.files.map((f) => f.name) })
           return change
         },
-        { title, repair: job.mode === 'live' && fix, onStage: (phase) => update({ phase }) },
+        {
+          title,
+          repair: job.mode === 'live' && fix,
+          referenceImages: info.images?.map(referenceBlob),
+          onStage: (phase) => update({ phase }),
+        },
       )
       if (!current()) return
-      const finished = { ...info, duration: Date.now() - begin }
+      const finished = { ...info, images: undefined, duration: Date.now() - begin }
       if (v.number === 1 && title === '新建应用') {
         void listProjects()
           .then((projects) => {
@@ -246,6 +272,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
       setPane('chat')
       if (job.mode === 'live') {
         setInput(job.goal)
+        setImages(job.images ?? [])
         if (messageOf(e).includes('访问码')) setCode('')
       }
     } finally {
@@ -274,7 +301,10 @@ export default function Studio(initial: { live: boolean; repo: string }) {
   function stop() {
     if (!ws.current?.cancel()) return
     ticket.current++
-    if (run?.mode === 'live') setInput(run.goal)
+    if (run?.mode === 'live') {
+      setInput(run.goal)
+      setImages(run.images ?? [])
+    }
     setRun(null)
     setWorking(false)
     setToast('已停止。已保存的版本不受影响。')
@@ -292,11 +322,22 @@ export default function Studio(initial: { live: boolean; repo: string }) {
   const sample = () => submit({ mode: 'sample', version: 1 })
   const compose = {
     value: input,
-    update: setInput,
+    images,
+    update: (text: string) => {
+      if (retry.current?.mode === 'live') retry.current = null
+      setInput(text)
+    },
+    updateImages: (next: string[]) => {
+      // 删图或换图后不能通过旧的重试按钮再次发出附件。
+      if (retry.current?.mode === 'live') retry.current = null
+      setImages(next)
+    },
     settings: () => setDialog('access'),
-    load: () => setDialog('import'),
+    connecting: checking,
     send: () => {
-      if (input.trim()) submit({ mode: 'live', goal: input.trim() })
+      if (!input.trim() && !images.length) return
+      const goal = input.trim() || (project ? '参考图片调整当前应用，保留已有功能。' : '参考图片生成可交互的网页应用。')
+      submit({ mode: 'live', goal, images: images.length ? images : undefined })
     },
     busy: working,
     running: !!run && run.phase !== 'saving',
@@ -304,12 +345,19 @@ export default function Studio(initial: { live: boolean; repo: string }) {
   }
   return (
     <>
+      {project === undefined && (
+        <div className="projectBoot workHeader" role="status">
+          <Brand />
+          <span className="divider" />
+          正在打开项目…
+        </div>
+      )}
       {!project ? (
         <Home
           {...compose}
           live={live}
           connection={connection}
-          reconnect={() => setConnection('loading')}
+          reconnect={() => setConnection('checking')}
           open={() => setDialog('list')}
           sample={sample}
           replay={() => submit({ mode: 'replay', version: 1 })}
@@ -385,8 +433,14 @@ export default function Studio(initial: { live: boolean; repo: string }) {
           }}
         />
       )}
-      {dialog === 'list' && <ProjectList close={close} open={(p) => go({ id: p.id, title: p.title })} />}
-      {dialog === 'import' && <ImportProject repo={repo} close={close} run={submit} />}
+      {dialog === 'list' && (
+        <ProjectList
+          close={close}
+          open={(p) => go({ id: p.id, title: p.title })}
+          onImport={() => setDialog('import')}
+        />
+      )}
+      {dialog === 'import' && <ImportProject repo={repo} close={() => setDialog('list')} run={submit} />}
       {dialog === 'rename' && project && (
         <RenameDialog
           title={project.title}

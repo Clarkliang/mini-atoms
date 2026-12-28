@@ -12,6 +12,7 @@ import {
   Pencil,
   Play,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react'
 import { deleteProject, listProjects, renameProject, type Project, type Snapshot } from '@/lib/project-store'
@@ -74,7 +75,7 @@ export function AccessDialog({
               启动报错后自动修复一次
             </label>
             <p className="helper">
-              实时生成会把需求、当前源码和相关报错发送给 OpenAI。每次生成或修复都会使用 API 额度。
+              实时生成会把需求、本次参考图、当前源码和相关报错发送给 OpenAI。每次生成或修复都会使用 API 额度。
             </p>
           </>
         ) : (
@@ -104,7 +105,11 @@ export function AccessDialog({
   )
 }
 
-export function ProjectList({ open, close }: Close & { open: (item: Project) => void }) {
+export function ProjectList({
+  open,
+  close,
+  onImport,
+}: Close & { open: (item: Project) => void; onImport: () => void }) {
   const [items, setItems] = useState<Project[]>()
   const [edit, setEdit] = useState<{ p: Project; action: 'delete' | 'edit' } | null>(null)
   const [name, setName] = useState('')
@@ -130,7 +135,18 @@ export function ProjectList({ open, close }: Close & { open: (item: Project) => 
     }
   }
   return (
-    <Modal title="我的项目" close={close} wide locked={loading}>
+    <Modal
+      title="我的项目"
+      close={close}
+      wide
+      locked={loading}
+      action={
+        <button className="btn black" onClick={onImport} disabled={loading || !!edit}>
+          <Upload size={15} />
+          导入项目
+        </button>
+      }
+    >
       <p className="helper">保存在当前浏览器中。清除站点数据前，请先导出需要的项目。</p>
       <div className="projectList">
         {!items && !error && <LoaderCircle className="spin" />}
@@ -138,7 +154,7 @@ export function ProjectList({ open, close }: Close & { open: (item: Project) => 
           <div className="empty">
             <FolderOpen />
             <b>还没有项目</b>
-            <p>创建应用或打开示例后，项目会出现在这里。</p>
+            <p>创建、导入应用或打开示例后，项目会出现在这里。</p>
           </div>
         )}
         {items?.map((p) => (
@@ -151,7 +167,7 @@ export function ProjectList({ open, close }: Close & { open: (item: Project) => 
                 }}
               >
                 {edit.action === 'delete' ? (
-                  <span>删除「{p.title}」的全部本地版本和预览数据？此操作无法恢复。</span>
+                  <span>删除「{p.title}」的全部本地版本、参考图和预览数据？此操作无法恢复。</span>
                 ) : (
                   <input
                     aria-label="项目名称"

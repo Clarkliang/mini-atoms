@@ -21,6 +21,8 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { prompts, reading, samples, sourceUrl } from '@/lib/runner'
+import { maxImages, prepareImages } from '@/lib/reference-images'
+import { ReferenceImages } from './ReferenceImages'
 
 export function Brand({ onClick }: { onClick?: () => void }) {
   const logo = (
@@ -54,12 +56,14 @@ export function Alex({ size = 26 }: { size?: number }) {
 
 export function Modal({
   title,
+  action,
   close,
   children,
   wide = false,
   locked = false,
 }: {
   title: string
+  action?: ReactNode
   close: () => void
   children: ReactNode
   wide?: boolean
@@ -89,6 +93,7 @@ export function Modal({
       <div className="modalInner">
         <div className="modalHead">
           <h2>{title}</h2>
+          {action}
           <button className="icon" disabled={locked} aria-label="关闭" onClick={close}>
             <X />
           </button>
@@ -102,44 +107,123 @@ export function Modal({
 export type ComposerProps = {
   value: string
   update: (v: string) => void
+  images: string[]
+  updateImages: (images: string[]) => void
   send: () => void
   settings: () => void
-  load: () => void
   sample?: () => void
   busy?: boolean
   running?: boolean
   cancel?: () => void
-  disabled?: boolean
+  connecting: boolean
   home?: boolean
 }
 export function Composer({
   value,
   update,
+  images,
+  updateImages,
   send,
   settings,
-  load,
   sample,
   busy,
   running,
   cancel,
-  disabled,
+  connecting,
   home,
 }: ComposerProps) {
+  const picker = useRef<HTMLInputElement>(null)
+  const text = useRef<HTMLTextAreaElement>(null)
+  const [dragging, setDragging] = useState(false)
+  const [preparing, setPreparing] = useState(false)
+  const [imageError, setImageError] = useState('')
+  const canSend = !busy && !connecting && !preparing && !!(value.trim() || images.length)
+  async function attach(files: FileList | null) {
+    if (!files?.length || busy || preparing) return
+    setPreparing(true)
+    setImageError('')
+    try {
+      const added = await prepareImages(Array.from(files), maxImages - images.length)
+      // 选图期间用户可能已离开项目，不能把图片放入另一段对话。
+      if (!picker.current || picker.current.disabled) return
+      updateImages([...images, ...added])
+      text.current?.focus()
+    } catch (error) {
+      setImageError(error instanceof Error ? error.message : '无法处理图片，请重试。')
+    } finally {
+      setPreparing(false)
+    }
+  }
   return (
     <form
-      className={'composer' + (home ? ' heroBox' : '')}
+      className={'composer' + (home ? ' heroBox' : '') + (dragging ? ' imageDrop' : '')}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        if (!busy && !preparing) setDragging(true)
+      }}
+      onDragLeave={(e) => {
+        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDragging(false)
+      }}
+      onDrop={(e) => {
+        setDragging(false)
+        if (!e.dataTransfer.files.length) return
+        e.preventDefault()
+        void attach(e.dataTransfer.files)
+      }}
+      onPaste={(e) => {
+        if (!e.clipboardData.files.length) return
+        e.preventDefault()
+        void attach(e.clipboardData.files)
+      }}
       onSubmit={(e) => {
         e.preventDefault()
-        if (!busy && !disabled && value.trim()) send()
+        if (!canSend) return
+        setImageError('')
+        send()
       }}
     >
+      <input
+        ref={picker}
+        type="file"
+        hidden
+        multiple
+        accept="image/png,image/jpeg,image/webp"
+        disabled={busy}
+        onChange={(e) => {
+          void attach(e.target.files)
+          e.target.value = ''
+        }}
+      />
+      {images.length > 0 && (
+        <ReferenceImages
+          images={images}
+          onRemove={preparing ? undefined : (index) => {
+            setImageError('')
+            updateImages(images.filter((_, i) => i !== index))
+          }}
+        />
+      )}
+      {preparing ? (
+        <div className="attachmentHint" role="status">正在处理图片…</div>
+      ) : imageError ? (
+        <div className="attachmentHint" role="alert">{imageError}</div>
+      ) : images.length > 0 && (
+        <div className="attachmentHint">参考图 {images.length}/{maxImages} · 仅本轮发送给模型</div>
+      )}
       <textarea
+        ref={text}
         maxLength={3000}
         aria-label={home ? '描述应用' : '描述修改需求'}
         rows={3}
         value={value}
-        onChange={(e) => update(e.target.value)}
-        placeholder={home ? '描述你的想法，例如「帮我做一个旅行规划应用」…' : '告诉 Alex 你想修改什么…'}
+        onChange={(e) => {
+          setImageError('')
+          update(e.target.value)
+        }}
+        placeholder={images.length
+          ? home ? '想参考哪些布局或样式？也可以直接发送图片' : '希望按参考图调整哪里？也可以直接发送图片'
+          : home ? '描述你的想法，例如「帮我做一个旅行规划应用」…' : '告诉 Alex 你想修改什么…'}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
             e.preventDefault()
@@ -149,17 +233,16 @@ export function Composer({
       />
       <div className="composerBar">
         <button
-          className="add icon"
+          className="icon addImage"
           type="button"
-          title="从文件或已发布的应用导入"
-          aria-label="导入项目"
-          disabled={busy}
-          onClick={load}
+          aria-label="添加图片"
+          title="添加参考图，也可粘贴或拖入图片（最多 3 张，每张 10 MB）"
+          onClick={() => picker.current?.click()}
+          disabled={busy || preparing || images.length >= maxImages}
         >
-          <Plus size={19} />
-          {home && <span>导入项目</span>}
+          {preparing ? <LoaderCircle className="spin" /> : <Plus />}
         </button>
-        <button className="engine" type="button" onClick={settings} title="设置 AI 工程师" disabled={busy}>
+        <button className="engine" type="button" onClick={settings} title="设置 AI 工程师" disabled={busy || connecting}>
           <Alex />
           <strong>Alex</strong>
           <span>工程师</span>
@@ -191,7 +274,7 @@ export function Composer({
             key="send"
             className="go"
             type="submit"
-            disabled={disabled || !value.trim()}
+            disabled={!canSend}
             aria-label={home ? '生成应用' : '发送修改'}
             title="Enter 发送，Shift + Enter 换行"
           >
@@ -203,7 +286,7 @@ export function Composer({
   )
 }
 
-function DemoPicker({ sample, replay, load }: { sample: () => void; replay: () => void; load: () => void }) {
+function DemoPicker({ sample, replay }: { sample: () => void; replay: () => void }) {
   const [book, setBook] = useState(false)
   return (
     <div className="composer heroBox demoBox">
@@ -227,10 +310,6 @@ function DemoPicker({ sample, replay, load }: { sample: () => void; replay: () =
           <span>{book ? '真实生成回放' : '预置示例'}</span>
         </div>
         <span className="space" />
-        <button className="importExample" title="从文件或已发布的应用导入" aria-label="导入项目" onClick={load}>
-          <Plus size={17} />
-          <span>导入项目</span>
-        </button>
         <button className="btn black runDemo" onClick={book ? replay : sample}>
           {book ? '开始回放' : '体验示例'}
           <ArrowUp size={18} />
@@ -239,6 +318,9 @@ function DemoPicker({ sample, replay, load }: { sample: () => void; replay: () =
     </div>
   )
 }
+
+export type Connection = 'checking' | 'slow' | 'ready' | 'failed'
+
 export function Home({
   open,
   live,
@@ -250,7 +332,7 @@ export function Home({
 }: ComposerProps & {
   open: () => void
   live: boolean
-  connection: 'loading' | 'ready' | 'failed'
+  connection: Connection
   reconnect: () => void
   sample: () => void
   replay: () => void
@@ -259,6 +341,7 @@ export function Home({
   const [ready, setReady] = useState(false)
   useEffect(() => setReady(true), [])
   const icons = [Coffee, BookOpen, ListChecks, Timer, CalendarDays, Wallet]
+  const showComposer = live || props.connecting
   return (
     <main className="home" inert={!ready}>
       <header className="homeHeader">
@@ -268,8 +351,8 @@ export function Home({
             <FolderClosed size={17} />
             我的项目
           </button>
-          {live ? (
-            <button className="settingsBtn icon" onClick={props.settings} title="设置" aria-label="设置">
+          {showComposer ? (
+            <button className="settingsBtn icon" onClick={props.settings} title="设置" aria-label="设置" disabled={!live}>
               <Settings2 size={19} />
             </button>
           ) : (
@@ -289,9 +372,9 @@ export function Home({
       <div className="hero">
         <h1>今天想创造什么？</h1>
         <p>
-          {live ? '和 AI 工程师 Alex 一起，把想法变成网页应用' : '选一个案例，看 Alex 如何把想法变成网页应用'}
+          {showComposer ? '和 AI 工程师 Alex 一起，把想法变成网页应用' : '选一个案例，看 Alex 如何把想法变成网页应用'}
         </p>
-        {live ? (
+        {showComposer ? (
           <>
             <Composer {...props} sample={sample} home />
             <div className="ideas">
@@ -320,14 +403,18 @@ export function Home({
                 <RefreshCw size={15} />
               </button>
             </div>
+            {connection === 'slow' && (
+              <div className="demoFoot connectionHint" role="status">
+                <LoaderCircle className="spin" size={16} />
+                正在连接生成服务，可先体验示例
+              </div>
+            )}
           </>
         ) : (
           <>
-            <DemoPicker sample={sample} replay={replay} load={props.load} />
+            <DemoPicker sample={sample} replay={replay} />
             <div className="demoFoot" role="status">
-              {connection === 'loading' ? (
-                <><LoaderCircle className="spin" size={16} />正在连接生成服务，可先体验示例</>
-              ) : connection === 'failed' ? (
+              {connection === 'failed' ? (
                 <>生成服务暂时离线，示例仍可用<button onClick={reconnect}>重新连接</button></>
               ) : (
                 <>

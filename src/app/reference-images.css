@@ -1,0 +1,104 @@
+.referenceImages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 4px 4px 12px;
+}
+.log .referenceImages {
+  justify-content: flex-end;
+  margin: 0 0 8px;
+  gap: 8px;
+}
+.referenceTile {
+  position: relative;
+}
+.referenceThumb {
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.referenceThumb:hover {
+  box-shadow: 0 0 0 2px #adc8ff;
+}
+.referenceThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.referenceRemove {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 23px;
+  height: 23px;
+  border: 2px solid white;
+  border-radius: 50%;
+  color: white;
+  background: #39404c;
+}
+.referenceRemove:hover {
+  background: var(--ink);
+}
+.referenceRemove::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+dialog.referencePreview {
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 12px;
+  border-radius: 0;
+  background: transparent;
+  color: white;
+}
+.referencePreview::backdrop {
+  background: #0a1424d9;
+}
+.referenceToolbar {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  gap: 6px;
+}
+.referenceToolbar span {
+  margin: 0 auto 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+.referenceToolbar button {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #ffffff1c;
+}
+.referenceToolbar button:hover {
+  background: #ffffff38;
+}
+.referenceCanvas {
+  display: flex;
+  overflow: auto;
+  height: calc(100% - 44px);
+  overscroll-behavior: contain;
+}
+.referenceCanvas button {
+  flex: none;
+  margin: auto;
+  background: white;
+}
+.referenceCanvas img {
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 76px);
+  cursor: zoom-in;
+}
+.referenceCanvas img.actualSize {
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}

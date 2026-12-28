@@ -43,7 +43,7 @@ export const prompts = [
 export type Job =
   | { mode: 'sample'; version: 1 | 2 }
   | { mode: 'replay'; version: 1 | 2 }
-  | { mode: 'live'; goal: string; diagnostic?: string }
+  | { mode: 'live'; goal: string; diagnostic?: string; images?: string[] }
   | { mode: 'import'; change: Change; name: string }
 
 export function describe(job: Job) {
@@ -107,6 +107,8 @@ export async function requestChange(
   const body = {
     mode: 'live',
     goal: job.goal,
+    // 启动修复只需要刚生成的源码和诊断，不重复发送或计费参考图。
+    images: context.diagnostic ? undefined : job.images,
     runtime: source ? resolveRuntime(source.js, source.runtime) : undefined,
     files: source ? { html: source.html, css: source.css, js: source.js } : null,
     diagnostic: context.diagnostic || job.diagnostic,
