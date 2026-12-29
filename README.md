@@ -173,6 +173,45 @@ npm run dev -- --port 3210
 
 </details>
 
+### 前端观测与行为分析（可选）
+
+默认不向 PostHog 上报。要查看访问量、关键按钮点击、前端异常和生成转化，请根据 [PostHog 项目设置](https://app.posthog.com/project/settings) 在本地 `.env.local` 填写两项，重启开发服务。
+
+| 变量 | 说明 |
+| --- | --- |
+| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` | 只填 `phc_` 开头的公开 Project token。该值会进入前端构建产物，禁止使用个人 API Key |
+| `NEXT_PUBLIC_POSTHOG_HOST` | 美区 `https://us.i.posthog.com`，欧区 `https://eu.i.posthog.com`，与项目区域一致 |
+| `NEXT_PUBLIC_POSTHOG_GEOIP` | 可选，默认 `0`。设为 `1` 允许 PostHog 按请求 IP 补充地理信息，可能细至城市。部署前请确认告知和授权范围 |
+
+在仓库根目录可以分别检查网络和真实收数。
+
+```bash
+# 只发跨域预检，不需令牌；未配置时检查美区与欧区
+npm run posthog:check
+
+# 明确向已配置的项目发送一条测试事件
+npm run posthog:check -- --send
+
+# 使用临时令牌构建并在本地浏览器拦截上报，验证隐私与行为
+npm run test:telemetry
+```
+
+在 [PostHog Activity](https://posthog.com/docs/activity) 按事件名 `mini_atoms_connectivity_test` 和终端输出的 `distinct_id` 核对入库。终端收到 2xx 仅代表 HTTP 请求成功。浏览器另看 Network 中的 `/batch/`，扩展、隐私设置或网络限制都可能造成漏报。测试命令使用 `environment=test`，本地工作台使用 `local`，线上使用 `production`。
+
+**建议看板**
+
+- 查看 `$pageview` 的 `page` 属性，区分 `home` 与 `project`。按浏览器随机标识估算独立访客，标识 30 天轮换，禁用存储时仅在本页有效。
+- 分开统计 `sample_click`、`replay_click` 和 `generate_click`。实时生成漏斗可用 `generate_click → generate_started → generate_success`，对结果按 `mode=live` 筛选。用 `trace_id` 串起同一任务的接口、自动修复和预览，`from_task` 区分生成预览与历史重开。主动取消单列。
+- 查看 `publish_click → publish_confirm_click → publish_success`。`publish_partial` 表示仅同步了源码，`publish_success` 表示收到网页提交回执，Pages 生效仍需等待。
+- 用 `api_request` 查看接口状态及耗时。按 `page`、`metric` 和 `navigation` 分组查看 `web_vital`，分开统计文档加载（`document`）和浏览器支持的站内切换（`soft`）。
+- 用 `$exception` 查看异常分类。同一页面、来源和错误类型在 10 秒内只报一次。预览沿用每次挂载首次异常的诊断方式。
+
+**采集边界** 采用 [PostHog 批量接口](https://posthog.com/docs/api/capture)，只发送固定事件及有限属性，不录屏、不遍历 DOM，不传提示词、源码、图片、请求正文、口令、项目 ID、原始错误或完整访问地址。遵循浏览器 DNT 和 GPC 信号。请求直接发往所选区域，服务端仍会接收到网络层的来源 IP。上报失败时丢弃，不阻塞工作台。
+
+**分离部署** 工作台构建优先使用仓库 Actions Variables 中的三项公开配置。如果全部留空，`mini-atoms` 的 Pages 构建会尝试从同一 GitHub 账号下 `mini-atoms-projects` 的 `gh-pages` 分支读取 `posthog-public.json`。这个可选文件只包含公开项目令牌 `token`、采集地址 `host` 和布尔值 `geoip`。读取失败时工作台仍会部署，统计保持关闭。要显式关闭工作台统计，可将 Actions 变量 `NEXT_PUBLIC_POSTHOG_HOST` 设为 `off`。更改配置后重新构建。
+
+若需要统计广场与独立应用访问，发布服务端还需配置相同的公开变量和 `ATOMS_POSTHOG_PUBLIC_PAGES=1`。下次发布时广场和该应用的外层页面才会生效，旧应用需逐个重新发布。仅统计 `gallery`、`published_app` 页面访问和 `gallery_card_click`，不跟踪应用沙箱内的点击。关闭独立页面统计也需重新发布对应页面。
+
 ## 概要设计
 
 ### 整体架构

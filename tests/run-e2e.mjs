@@ -47,9 +47,12 @@ try {
     }
   }
   if (!ready) throw new Error('请先执行 npm run build 并检查本地服务。')
+  const suites = process.env.ATOMS_TEST_TELEMETRY === '1'
+    ? ['tests/telemetry.e2e.mjs']
+    : ['tests/studio.e2e.mjs', 'tests/generation.e2e.mjs', 'tests/images.e2e.mjs']
   const test = spawn(
     process.execPath,
-    ['--test', '--test-concurrency=1', 'tests/studio.e2e.mjs', 'tests/generation.e2e.mjs', 'tests/images.e2e.mjs'],
+    ['--test', '--test-concurrency=1', ...suites],
     { stdio: 'inherit', env: { ...process.env, STUDIO_URL: url } },
   )
   const [exit] = await once(test, 'exit')

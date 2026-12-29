@@ -22,6 +22,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { prompts, reading, samples, sourceUrl } from '@/lib/runner'
 import { maxImages, prepareImages } from '@/lib/reference-images'
+import { track } from '@/lib/telemetry'
 import { ReferenceImages } from './ReferenceImages'
 
 export function Brand({ onClick }: { onClick?: () => void }) {
@@ -237,7 +238,10 @@ export function Composer({
           type="button"
           aria-label="添加图片"
           title="添加参考图，也可粘贴或拖入图片（最多 3 张，每张 10 MB）"
-          onClick={() => picker.current?.click()}
+          onClick={() => {
+            track('image_upload_click')
+            picker.current?.click()
+          }}
           disabled={busy || preparing || images.length >= maxImages}
         >
           {preparing ? <LoaderCircle className="spin" /> : <Plus />}

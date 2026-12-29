@@ -1,3 +1,4 @@
+import { reportError, track } from './telemetry.ts'
 import { mountPreview } from './preview'
 import { previewStorage } from './project-storage.ts'
 import {
@@ -21,6 +22,7 @@ type RequestStep = (context: {
   signal: AbortSignal
 }) => Promise<Change>
 export type RunOptions = {
+  trace_id?: string
   repair?: boolean
   title?: string
   referenceImages?: Blob[]
@@ -76,9 +78,13 @@ async function stage(
   files: AppSource,
   signal: AbortSignal,
   report: (msg: string) => void,
+  trace_id?: string,
 ) {
   signal.throwIfAborted()
+  const begin = Date.now()
+  const meta = { trace_id, from_task: !!trace_id, runtime: resolveRuntime(files.js, files.runtime) }
   const storage = await previewStorage(projectId)
+  if (storage.initial === null) track('storage_error', { stage: 'read', trace_id })
   if (signal.aborted) {
     storage.close()
     signal.throwIfAborted()
@@ -104,6 +110,7 @@ async function stage(
       files,
       (event) => {
         if (event.type === 'ready') {
+          track('preview_ready', { ...meta, duration_ms: Date.now() - begin })
           started = true
           signal.removeEventListener('abort', cancel)
           resolve({
@@ -116,10 +123,15 @@ async function stage(
               slot.inert = false
             },
           })
-        } else if (started) {
-          // 交互错误只提醒，由用户决定是否修复。不要自动执行或调用付费服务。
-          report(event.message)
         } else {
+          const stage = started ? 'interaction' : 'startup'
+          const kind = event.type === 'timeout'
+            ? event.message.startsWith('React') ? 'ReactLoadError' : 'TimeoutError'
+            : event.message.startsWith('预览没有检测到') ? 'EmptyPreview' : event.message
+          track('preview_error', { ...meta, stage, duration_ms: Date.now() - begin })
+          reportError(started ? 'preview_interaction' : 'preview_startup', kind, meta)
+          // 交互错误只提醒，由用户决定是否修复。不要自动执行或调用付费服务。
+          if (started) return report(event.message)
           dispose()
           reject(event.type === 'error' ? new StartupError(event.message) : new Error(event.message))
         }
@@ -151,9 +163,9 @@ export function createWorkspace(
   let closing: Promise<void> | undefined
   let unsaved: AppSource | null = null
 
-  async function prepare(files: AppSource, signal: AbortSignal) {
+  async function prepare(files: AppSource, signal: AbortSignal, trace_id?: string) {
     await active?.flush()
-    return stage(layer, projectId, files, signal, onRuntimeError)
+    return stage(layer, projectId, files, signal, onRuntimeError, trace_id)
   }
 
   async function exclusive<T>(fn: (signal: AbortSignal) => Promise<T>) {
@@ -247,7 +259,7 @@ export function createWorkspace(
           options.onStage?.('checking')
           let next: Candidate
           try {
-            next = await prepare(draft, signal)
+            next = await prepare(draft, signal, options.trace_id)
           } catch (error) {
             if (attempt === 0 && options.repair && change.mode === 'live' && error instanceof StartupError) {
               signal.throwIfAborted()
@@ -279,6 +291,7 @@ export function createWorkspace(
               mode: change.mode,
             })
           } catch (error) {
+            track('storage_error', { stage: 'write', trace_id: options.trace_id })
             unsaved = draft
             next.dispose()
             throw error

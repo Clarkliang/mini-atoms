@@ -1,6 +1,7 @@
 import { runtimeMetadata } from './app-runtime.ts'
 import type { Snapshot } from './project-store'
 import { pagesUrl } from './pages-url.ts'
+import { traceId, track } from './telemetry.ts'
 import { apiFetch } from './api-client.ts'
 
 type Receipt = {
@@ -50,7 +51,12 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
           '空仓库会先创建 README.md。请确认源码不含密钥或私人资料。',
         ].join('\n'),
       )
-      if (!confirmed) throw new DOMException('已取消公开发布。', 'AbortError')
+      if (!confirmed) {
+        track('publish_cancelled')
+        throw new DOMException('已取消公开发布。', 'AbortError')
+      }
+      const trace_id = traceId()
+      const start = Date.now()
       active = true
       try {
         const response = await apiFetch('/api/github/sync', {
@@ -64,7 +70,7 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
             confirmedPublicRepo: repo,
             confirmedPagesUrl: previewUrl,
           }),
-        })
+        }, trace_id)
         const result = await response.json()
         if (!response.ok) throw new Error(result.error || '同步失败。')
         const receipt = result as Receipt
@@ -80,7 +86,15 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
         } catch {
           /* 远端已成功，本地空间不足不改变远端结果。 */
         }
+        const published = !receipt.pagesError && receipt.previewUrl === previewUrl
+        track(published ? 'publish_success' : 'publish_partial', {
+          trace_id, duration_ms: Date.now() - start, changed: receipt.changed,
+        })
+        if (!recorded) track('storage_error', { trace_id, stage: 'write' })
         return { ...receipt, id, recorded }
+      } catch (error) {
+        track('publish_failed', { trace_id, duration_ms: Date.now() - start })
+        throw error
       } finally {
         active = false
       }

@@ -24,6 +24,7 @@ import {
 import type { Snapshot } from '@/lib/project-store'
 import type { AppFiles } from '@/lib/preview'
 import { reading, readingUrl, samples, sourceUrl } from '@/lib/runner'
+import { track } from '@/lib/telemetry'
 import CodeView from './CodeView'
 import { Alex, Brand, Composer, type ComposerProps } from './Controls'
 import { ReferenceImages } from './ReferenceImages'
@@ -248,9 +249,19 @@ export default function Workbench(p: Props) {
     setCode(false)
     p.upgrade()
   }
+  function viewCode() {
+    if (!code) track('code_view_click')
+    setCode(true)
+  }
   function toggleCode() {
-    setCode(!code)
+    if (code) setCode(false)
+    else viewCode()
     p.setPane('canvas')
+  }
+  function switchDevice(next: boolean) {
+    if (phone === next) return
+    track('device_switch', { device: next ? 'mobile' : 'desktop' })
+    setPhone(next)
   }
   return (
     <main className={'studio ' + p.pane + (full ? ' full' : '')}>
@@ -437,7 +448,7 @@ export default function Workbench(p: Props) {
               <button
                 aria-pressed={code}
                 className={code ? 'selected' : ''}
-                onClick={() => setCode(true)}
+                onClick={viewCode}
                 disabled={!active}
               >
                 <Code2 />
@@ -470,7 +481,7 @@ export default function Workbench(p: Props) {
                     aria-pressed={!phone}
                     aria-label="桌面预览"
                     title="桌面预览"
-                    onClick={() => setPhone(false)}
+                    onClick={() => switchDevice(false)}
                   >
                     <Monitor />
                   </button>
@@ -479,7 +490,7 @@ export default function Workbench(p: Props) {
                     aria-pressed={phone}
                     aria-label="手机预览"
                     title="手机预览"
-                    onClick={() => setPhone(true)}
+                    onClick={() => switchDevice(true)}
                   >
                     <Smartphone />
                   </button>

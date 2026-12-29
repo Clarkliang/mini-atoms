@@ -1,5 +1,6 @@
 /** 浏览器端预览。html 只写 body 内容，事件绑定放在 js 中。 */
 import { resolveRuntime, type AppSource } from './app-runtime.ts'
+import { track } from './telemetry.ts'
 import { sandboxStorage } from './sandbox-storage.ts'
 import type { previewStorage } from './project-storage.ts'
 export type { AppFiles } from './app-runtime.ts'
@@ -170,6 +171,7 @@ export function mountPreview(
     if (!data || typeof data !== 'object' || data.id !== id) return
     if (data.type === 'storage' && typeof data.message === 'string') {
       storage?.update(data.message, () => {
+        track('storage_error', { stage: 'write' })
         frame.contentWindow?.postMessage({ id, type: 'storage-error' }, '*')
       })
     } else if (data.type === 'storage-flushed' && waiting && data.message === waiting.request) {

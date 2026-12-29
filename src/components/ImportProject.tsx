@@ -11,6 +11,7 @@ import {
 } from '@/lib/published-source'
 import { parseSource } from '@/lib/workspace'
 import { messageOf, type Job } from '@/lib/runner'
+import { track } from '@/lib/telemetry'
 import { Modal } from './Controls'
 
 type ImportJob = Extract<Job, { mode: 'import' }>
@@ -64,8 +65,10 @@ export default function ImportProject({
       const result = await load(controller.signal)
       if (!controller.signal.aborted) setCandidate(result)
     } catch (e) {
-      if (!controller.signal.aborted)
+      if (!controller.signal.aborted) {
+        track('import_failed', { stage: 'read' })
         setError(e instanceof DOMException && e.name === 'TimeoutError' ? '读取超时，请重试。' : messageOf(e))
+      }
     } finally {
       if (!controller.signal.aborted) setWorking(false)
     }

@@ -54,6 +54,24 @@ test('Pages 子路径和独立 API：断线重连、保留预览、跨域生成 
   })
   const page = await browser.newPage()
   page.setDefaultTimeout(10000)
+  const events = []
+  // page.route 会替浏览器处理预检，故只在顶层页面替换统计请求，保留真实业务 OPTIONS。
+  await page.exposeFunction('collectTestBatch', (url, payload) => {
+    assert.equal(url, 'https://eu.i.posthog.com/batch/')
+    assert.equal(payload.api_key, 'phc_local_test_0123456789')
+    events.push(...payload.batch)
+  })
+  await page.addInitScript(() => {
+    if (window !== top) return
+    const send = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      if (typeof input === 'string' && input.includes('.posthog.com/')) {
+        await window.collectTestBatch(input, JSON.parse(init.body))
+        return Response.json({ status: 1 })
+      }
+      return send(input, init)
+    }
+  })
   const errors = []
   page.on('pageerror', (err) => errors.push(err.message))
   const btn = (name) => page.getByRole('button', { name, exact: true })
@@ -114,6 +132,9 @@ test('Pages 子路径和独立 API：断线重连、保留预览、跨域生成 
   await btn('确认并生成').click()
   await frame.getByText('跨域生成成功').waitFor()
 
+  const received = () => events.some(e => e.event === 'generate_success' && e.properties.mode === 'live')
+  for (let i = 0; i < 60 && !received(); i++) await page.waitForTimeout(50)
+  assert.ok(received())
   // 在 React 接管前就开始逐帧检查，允许首页 DOM 存在，但不能闪现在项目上。
   await page.addInitScript(() => {
     if (window !== top) return
@@ -132,6 +153,10 @@ test('Pages 子路径和独立 API：断线重连、保留预览、跨域生成 
     assert.ok(traffic.includes('OPTIONS ' + path))
     assert.ok(traffic.includes('POST ' + path))
   }
+  assert.ok(events.some(e => e.event === 'api_request' && e.properties.endpoint === '/api/capabilities' && e.properties.result === 'ok'))
+  assert.ok(events.some(e => e.event === 'publish_failed'))
+  assert.ok(events.every(e => !('$ip' in e.properties) && !('$geoip_disable' in e.properties)))
+  assert.equal(JSON.stringify(events).includes(access), false)
   assert.equal(calls, 1)
   assert.deepEqual(errors, [])
 })

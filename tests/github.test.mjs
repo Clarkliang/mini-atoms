@@ -170,6 +170,11 @@ test.beforeEach(() => {
   delete process.env.GITHUB_ACTIONS
   delete process.env.ATOMS_GITHUB_TOKEN
   Object.assign(process.env, {
+    // Render 在部署构建时也运行本测试，测试不能继承线上埋点配置。
+    ATOMS_POSTHOG_PUBLIC_PAGES: '0',
+    NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_local_test_0123456789',
+    NEXT_PUBLIC_POSTHOG_HOST: 'https://eu.i.posthog.com',
+    NEXT_PUBLIC_POSTHOG_GEOIP: '0',
     DEMO_ACCESS_CODE: viewerCode,
     ATOMS_GITHUB_REPO: repo,
     ATOMS_SYNC_CODE: code,
@@ -468,6 +473,28 @@ test('发布时按原顺序补齐旧广场的空简介，保留有效缓存，�
   assert.equal(retry.previewUrl, previewUrl)
   assert.ok(calls.every((c) => c.action.startsWith('GET ')))
   for (const card of cards) assert.ok(!calls.some((c) => c.action === 'GET /git/blobs/' + card.sha))
+})
+
+test('开启统计仅修改广场和应用外层，保留源码并按最终网页校验 SHA', async () => {
+  process.env.ATOMS_POSTHOG_PUBLIC_PAGES = '1'
+  remote.pages = site
+  const res = await (await post(pagesInput)).json()
+  assert.equal(res.previewUrl, previewUrl)
+  const app = remote.siteFiles['cafe/index.html']
+  const gallery = remote.siteFiles['index.html']
+  const metrics = /<script data-mini-atoms="metrics">[\s\S]*?<\/script>/g
+  for (const html of [app, gallery]) {
+    assert.equal(html.match(metrics)?.length, 1)
+    assert.ok(html.includes(process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN))
+  }
+  assert.equal(app.replace(metrics, ''), pagesDocument('cafe', files))
+  assert.ok(gallery.includes('connect-src https://eu.i.posthog.com;'))
+  assert.equal(readGallery(gallery)[0].sha, blob(app))
+  const source = calls.find(c => c.action === 'POST /git/trees').body.tree
+  assert.ok(source.every(entry => !entry.content.includes('phc_local_test_')))
+  sourceAlreadyPushed()
+  assert.equal((await (await post(pagesInput)).json()).previewUrl, previewUrl)
+  assert.ok(calls.every(c => c.action.startsWith('GET ')))
 })
 
 test('发布项目和广场只更新一次分支，保留其他项目，重复发布只读', async () => {

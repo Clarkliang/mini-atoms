@@ -82,6 +82,7 @@ export async function requestChange(
     diagnostic?: string
     signal: AbortSignal
   },
+  trace_id?: string,
 ): Promise<Change> {
   if (job.mode === 'import') return job.change
   if (job.mode === 'sample') {
@@ -118,7 +119,7 @@ export async function requestChange(
     body: JSON.stringify(body),
     headers,
     signal: context.signal,
-  })
+  }, trace_id)
   const result = await res.json().catch(() => null)
   if (!res.ok || !result) throw new Error(result?.error || '生成请求失败，请稍后再试。')
   return result

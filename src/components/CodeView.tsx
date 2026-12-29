@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Braces, ChevronLeft, ChevronRight, CodeXml, Copy, GitCompareArrows, Hash } from 'lucide-react'
 import { compareLines } from '@/lib/line-diff'
+import { track } from '@/lib/telemetry'
 import type { AppFiles } from '@/lib/preview'
 import type { Snapshot } from '@/lib/project-store'
 import '@/app/code-view.css'
@@ -107,7 +108,10 @@ export default function CodeView({ source, previous, notify }: Props) {
             aria-label="对比版本"
             aria-pressed={diff}
             title={'与 v' + previous.number + ' 对比'}
-            onClick={() => setCompare(!diff)}
+            onClick={() => {
+              if (!diff) track('code_diff_click')
+              setCompare(!diff)
+            }}
           >
             <GitCompareArrows size={16} />
             <span>对比 v{previous.number}</span>

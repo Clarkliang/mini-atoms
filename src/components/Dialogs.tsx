@@ -18,6 +18,7 @@ import {
 import { deleteProject, listProjects, renameProject, type Project, type Snapshot } from '@/lib/project-store'
 import type { createGitHubSync } from '@/lib/github-sync'
 import { messageOf } from '@/lib/runner'
+import { track } from '@/lib/telemetry'
 import { Alex, Modal } from './Controls'
 
 type Close = { close: () => void }
@@ -283,6 +284,7 @@ type PublishReceipt = Awaited<ReturnType<GitHubSync['push']>>
 function PublishedApp({ href, receipt }: { href: string; receipt?: PublishReceipt }) {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   async function copyLink() {
+    track('copy_url_click')
     try {
       await navigator.clipboard.writeText(href)
       setCopyState('copied')
@@ -311,7 +313,13 @@ function PublishedApp({ href, receipt }: { href: string; receipt?: PublishReceip
           {copyState === 'copied' ? <Check size={15} /> : <Copy size={15} />}
           {copyState === 'copied' ? '已复制' : '复制地址'}
         </button>
-        <a className="btn black" href={href} target="_blank" rel="noreferrer">
+        <a
+          className="btn black"
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          onClick={() => track('open_app_click')}
+        >
           打开应用
           <ArrowUpRight size={15} />
         </a>
@@ -340,6 +348,7 @@ export function PublishDialog({
   async function publish() {
     const value = code.trim()
     if (busy || !value) return
+    track('publish_confirm_click')
     if (!/^[a-zA-Z0-9_-]{24,128}$/.test(value)) {
       setCode('')
       setError('请只粘贴口令值，长度为 24–128 位，可包含字母、数字、短横线和下划线。')

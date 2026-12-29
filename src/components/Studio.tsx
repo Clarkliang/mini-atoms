@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useReportWebVitals } from 'next/web-vitals'
+import { pageView, reportVital, traceId, track } from '@/lib/telemetry'
 import { createWorkspace, exportSource } from '@/lib/workspace'
 import { listProjects, type Snapshot } from '@/lib/project-store'
 import { createGitHubSync } from '@/lib/github-sync'
@@ -45,6 +47,15 @@ export default function Studio(initial: { live: boolean; repo: string }) {
   const ws = useRef<Workspace | null>(null)
   const sync = useRef<ReturnType<typeof createGitHubSync> | null>(null)
   const ticket = useRef(0)
+  useReportWebVitals(reportVital)
+  const lastPage = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    if (project === undefined) return
+    const key = project?.id ?? null
+    if (lastPage.current === key) return
+    lastPage.current = key
+    pageView(project ? 'project' : 'home')
+  }, [project])
 
   // 直接发起请求，只延迟提示。checking → slow 不会重启请求。
   useEffect(() => {
@@ -121,7 +132,10 @@ export default function Studio(initial: { live: boolean; repo: string }) {
       } catch (e) {
         if (!alive || projectFromHash() !== id) return
         await go(null, null, false)
-        if (alive && projectFromHash() === id) setToast(messageOf(e))
+        if (alive && projectFromHash() === id) {
+          track('storage_error', { stage: 'read' })
+          setToast(messageOf(e))
+        }
       }
     }
     if (projectFromHash()) void navigate()
@@ -212,6 +226,12 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     const id = ++ticket.current
     const current = () => ticket.current === id && ws.current === workspace
     const begin = Date.now()
+    const task = job.mode === 'import' ? 'import' : job.mode === 'live' && job.diagnostic ? 'repair'
+      : active ? 'modify' : 'generate'
+    const contextProps = {
+      mode: job.mode, trace_id: traceId(), has_image: job.mode === 'live' && !!job.images?.length,
+    }
+    track(`${task}_started`, contextProps)
     let info: RunInfo = {
       mode: job.mode,
       goal: describe(job),
@@ -236,13 +256,17 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     try {
       const v = await workspace.run(
         async (context) => {
-          if (context.diagnostic) update({ phase: 'working', repaired: true })
-          const change = await requestChange(job, access, context)
+          if (context.diagnostic) {
+            track('auto_repair_started', contextProps)
+            update({ phase: 'working', repaired: true })
+          }
+          const change = await requestChange(job, access, context, contextProps.trace_id)
           update({ written: change.files.map((f) => f.name) })
           return change
         },
         {
           title,
+          trace_id: contextProps.trace_id,
           repair: job.mode === 'live' && fix,
           referenceImages: info.images?.map(referenceBlob),
           onStage: (phase) => update({ phase }),
@@ -250,6 +274,9 @@ export default function Studio(initial: { live: boolean; repo: string }) {
       )
       if (!current()) return
       const finished = { ...info, images: undefined, duration: Date.now() - begin }
+      track(`${task}_success`, {
+        ...contextProps, duration_ms: finished.duration, repaired: info.repaired, runtime: v.files.runtime ?? 'vanilla',
+      })
       if (v.number === 1 && title === '新建应用') {
         void listProjects()
           .then((projects) => {
@@ -265,6 +292,10 @@ export default function Studio(initial: { live: boolean; repo: string }) {
       setRun(null)
       setPane('canvas')
     } catch (e) {
+      const cancelled = e instanceof DOMException && e.name === 'AbortError'
+      track(`${task}_${cancelled ? 'cancelled' : 'failed'}`, {
+        ...contextProps, stage: info.phase, repaired: info.repaired, duration_ms: Date.now() - begin,
+      })
       if (!current()) return
       retry.current = workspace.unsaved ? null : job
       setRun(null)
@@ -312,14 +343,19 @@ export default function Studio(initial: { live: boolean; repo: string }) {
   function download(draft = false) {
     const v = active || versions.at(-1)
     const files = draft ? ws.current?.unsaved : v?.files
-    if (files)
+    if (files) {
+      track('export_click')
       downloadSource(exportSource(files), (project?.title || '应用') + (draft ? '-草稿' : '-v' + v?.number))
+    }
   }
   function leave() {
     if (ws.current?.unsaved && !window.confirm('离开后未保存的草稿将丢失，仍要返回首页吗？')) return
     go(null)
   }
-  const sample = () => submit({ mode: 'sample', version: 1 })
+  const sample = () => {
+    track('sample_click')
+    submit({ mode: 'sample', version: 1 })
+  }
   const compose = {
     value: input,
     images,
@@ -336,6 +372,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     connecting: checking,
     send: () => {
       if (!input.trim() && !images.length) return
+      track(active ? 'modify_click' : 'generate_click', { mode: 'live', has_image: !!images.length })
       const goal = input.trim() || (project ? '参考图片调整当前应用，保留已有功能。' : '参考图片生成可交互的网页应用。')
       submit({ mode: 'live', goal, images: images.length ? images : undefined })
     },
@@ -358,9 +395,15 @@ export default function Studio(initial: { live: boolean; repo: string }) {
           live={live}
           connection={connection}
           reconnect={() => setConnection('checking')}
-          open={() => setDialog('list')}
+          open={() => {
+            track('projects_view')
+            setDialog('list')
+          }}
           sample={sample}
-          replay={() => submit({ mode: 'replay', version: 1 })}
+          replay={() => {
+            track('replay_click')
+            submit({ mode: 'replay', version: 1 })
+          }}
         />
       ) : (
         <Workbench
@@ -381,7 +424,10 @@ export default function Studio(initial: { live: boolean; repo: string }) {
           home={leave}
           rename={() => setDialog('rename')}
           published={!!active && published === active.id}
-          publish={() => setDialog('publish')}
+          publish={() => {
+            track('publish_click')
+            setDialog('publish')
+          }}
           download={() => download()}
           saveDraft={() => download(true)}
           discard={() => {
@@ -395,25 +441,38 @@ export default function Studio(initial: { live: boolean; repo: string }) {
           upgrade={() => {
             if (active?.mode !== 'sample' && active?.mode !== 'replay') return
             const existing = versions.find((v) => v.parentId === active.id && v.mode === active.mode)
-            if (existing) void inspect(() => ws.current!.select(existing.id))
-            else submit({ mode: active.mode, version: 2 })
+            if (existing) {
+              track('version_switch')
+              void inspect(() => ws.current!.select(existing.id))
+            } else {
+              track('modify_click', { mode: active.mode })
+              submit({ mode: active.mode, version: 2 })
+            }
           }}
-          repair={() =>
+          repair={() => {
+            track('repair_click')
             submit({
               mode: 'live',
               goal: '修复预览交互时报出的错误，保留现有功能和外观。',
               diagnostic: runtime,
             })
-          }
+          }}
           retry={
             retry.current
               ? () => {
+                  track('retry_click')
                   if (retry.current) submit(retry.current)
                 }
               : undefined
           }
-          select={(id) => void inspect(() => ws.current!.select(id))}
-          reload={() => void inspect(() => ws.current!.reload())}
+          select={(id) => {
+            if (id !== active?.id) track('version_switch')
+            void inspect(() => ws.current!.select(id))
+          }}
+          reload={() => {
+            track('preview_reload')
+            void inspect(() => ws.current!.reload())
+          }}
         />
       )}
       {dialog === 'access' && (
@@ -437,7 +496,10 @@ export default function Studio(initial: { live: boolean; repo: string }) {
         <ProjectList
           close={close}
           open={(p) => go({ id: p.id, title: p.title })}
-          onImport={() => setDialog('import')}
+          onImport={() => {
+            track('import_click')
+            setDialog('import')
+          }}
         />
       )}
       {dialog === 'import' && <ImportProject repo={repo} close={() => setDialog('list')} run={submit} />}

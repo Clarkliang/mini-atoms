@@ -14,10 +14,12 @@
     "start": "next start --hostname 127.0.0.1",
     "start:api": "node --experimental-strip-types src/server/start.ts",
     "typecheck": "tsc --noEmit",
+    "posthog:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/check-posthog.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "test:browser": "node --experimental-strip-types --test tests/*.browser.mjs",
-    "test:split": "ATOMS_SPLIT_TEST=1 ATOMS_API_ORIGIN=http://127.0.0.1:14321 npm run build:pages && node --experimental-strip-types --test tests/split.e2e.mjs",
-    "test:e2e": "node tests/run-e2e.mjs"
+    "test:split": "NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN=phc_local_test_0123456789 NEXT_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com NEXT_PUBLIC_POSTHOG_GEOIP=1 ATOMS_SPLIT_TEST=1 ATOMS_API_ORIGIN=http://127.0.0.1:14321 npm run build:pages && node --experimental-strip-types --test tests/split.e2e.mjs",
+    "test:e2e": "node tests/run-e2e.mjs",
+    "test:telemetry": "NEXT_PUBLIC_POSTHOG_GEOIP=0 NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN=phc_local_test_0123456789 NEXT_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com npm run build && ATOMS_TEST_TELEMETRY=1 node tests/run-e2e.mjs"
   },
   "dependencies": {
     "lucide-react": "0.577.0",

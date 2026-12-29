@@ -10,6 +10,8 @@ const origin = 'http://127.0.0.1:9956'
 const modules = new Map()
 const moduleNames = [
   'workspace',
+  'posthog',
+  'telemetry',
   'preview',
   'project-store',
   'project-storage',

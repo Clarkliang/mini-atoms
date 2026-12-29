@@ -4,6 +4,7 @@ import { resolveRuntime, serializeSource } from '../../../../lib/app-runtime.ts'
 import { pagesUrl } from '../../../../lib/pages-url.ts'
 import { pageMarker, pagesDocument, sourceDocument } from '../../../../lib/pages-document.ts'
 import { galleryDocument, galleryEntry, missingDescription, readGallery } from '../../../../lib/pages-gallery.ts'
+import { withPageMetrics } from '../../../../server/published-telemetry.ts'
 import { publishingConfig } from '../../../../server/capabilities.ts'
 
 export const runtime = 'nodejs'
@@ -206,7 +207,7 @@ export async function POST(req: Request) {
     }
 
     const path = projectId + '/index.html'
-    const html = pagesDocument(projectId, input.files)
+    const html = withPageMetrics(pagesDocument(projectId, input.files), 'published_app', previewUrl)
     const expected = blobId(html)
     const previous = paths.get(path)
     if (
@@ -247,7 +248,7 @@ export async function POST(req: Request) {
     const cards = apps.has(projectId)
       ? [...apps.set(projectId, current).values()]
       : [current, ...apps.values()]
-    const index = galleryDocument(cards, repo)
+    const index = withPageMetrics(galleryDocument(cards, repo), 'gallery', previewUrl)
     const changes = [
       { path, content: html },
       { path: 'index.html', content: index },

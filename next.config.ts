@@ -1,5 +1,10 @@
 import type { NextConfig } from 'next'
 
+// NEXT_PUBLIC_* 会编译进静态资源。阻止误填个人 API Key 或私有令牌。
+const projectToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN?.trim()
+if (projectToken && !/^phc_[\w-]{12,128}$/.test(projectToken))
+  throw new Error('PostHog 只能配置 phc_ 开头的公开 Project token。')
+
 const config: NextConfig = {
   devIndicators: false,
   poweredByHeader: false,
