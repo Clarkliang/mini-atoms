@@ -204,9 +204,26 @@ npm run test:telemetry
 - 分开统计 `sample_click`、`replay_click` 和 `generate_click`。实时生成漏斗可用 `generate_click → generate_started → generate_success`，对结果按 `mode=live` 筛选。用 `trace_id` 串起同一任务的接口、自动修复和预览，`from_task` 区分生成预览与历史重开。主动取消单列。
 - 查看 `publish_click → publish_confirm_click → publish_success`。`publish_partial` 表示仅同步了源码，`publish_success` 表示收到网页提交回执，Pages 生效仍需等待。
 - 用 `api_request` 查看接口状态及耗时。按 `page`、`metric` 和 `navigation` 分组查看 `web_vital`，分开统计文档加载（`document`）和浏览器支持的站内切换（`soft`）。
-- 用 `$exception` 查看异常分类。同一页面、来源和错误类型在 10 秒内只报一次。预览沿用每次挂载首次异常的诊断方式。
+- 用 `$exception` 查看异常分类。同一任务、尝试和版本中，页面、来源和类型相同的异常在 10 秒内只报一次。预览沿用每次挂载首次异常的诊断方式。
 
-**采集边界** 采用 [PostHog 批量接口](https://posthog.com/docs/api/capture)，只发送固定事件及有限属性，不录屏、不遍历 DOM，不传提示词、源码、图片、请求正文、口令、项目 ID、原始错误或完整访问地址。遵循浏览器 DNT 和 GPC 信号。请求直接发往所选区域，服务端仍会接收到网络层的来源 IP。上报失败时丢弃，不阻塞工作台。
+**如何从一次操作查回用户需求**
+
+在 PostHog 中打开失败事件，用它的 `trace_id` 筛选同一次操作。若要从发布结果查回生成需求，把 `source_trace_id` 的值作为 `trace_id` 查找对应的 `generate_started` 或 `modify_started`。提示词只在提交时发送一次。
+
+| 操作 | 可用上下文 |
+| --- | --- |
+| 生成、修改、修复 | 从点击到结果共用 `trace_id`。`task` 是任务类型，`mode` 是运行模式，`base_version` 是修改起点，`image_count` 是参考图数量。提交的文字有 `prompt` 和 `prompt_length` |
+| 请求、预览与重试 | `attempt` 区分首次执行和自动修复，手动重试使用新编号，`retry_of` 指向前一次任务。预览的 `version` 是候选版本号，保存成功后才成为历史版本 |
+| 查看代码、切换版本、导出与发布 | `version`、`runtime` 和 `mode` 描述选中版本，`target_version` 表示切换目标。发布确认、请求和结果共用独立的 `trace_id`，再次发布会分配新编号 |
+| 导入 | `import_source` 区分本地文件（`file`）和已发布应用（`published`），不采集文件名或链接 |
+
+版本和来源任务的对应关系只留在工作台页面内存中。整页刷新或重新打开后，历史版本仍有版本号和运行环境，无法再关联之前的 `source_trace_id`。
+
+**采集边界**
+
+- 启用统计后，前端只在 `https://clarkliang.github.io` 和本机 `localhost`、`127.0.0.1`、`[::1]` 上报。本机允许 HTTP 和 HTTPS 开发端口。其他来源不创建统计标识。前端白名单无法阻止第三方使用公开令牌直接向 PostHog 发送请求。
+- 实时生成和修改开始时，`generate_started`、`modify_started` 的 `prompt` 属性记录用户提交的文字需求，去掉首尾空白。关闭访问码弹窗、仅上传图片、体验示例、回放、修复和点击「重新尝试」不会附带提示词。检测到常见密钥格式时省略整段文字，检测可能遗漏，请勿在需求中粘贴密钥、个人信息或敏感源码。
+- 不录屏、不遍历 DOM，不采集图片附件、项目源码、请求正文、口令字段、项目 ID、原始错误或完整访问地址。遵循浏览器 DNT 和 GPC 信号。[PostHog 批量请求](https://posthog.com/docs/api/capture)直接发往所选区域，服务端仍会接收到网络层的来源 IP。上报失败时丢弃，不阻塞工作台。
 
 **分离部署** 工作台构建优先使用仓库 Actions Variables 中的三项公开配置。如果全部留空，`mini-atoms` 的 Pages 构建会尝试从同一 GitHub 账号下 `mini-atoms-projects` 的 `gh-pages` 分支读取 `posthog-public.json`。这个可选文件只包含公开项目令牌 `token`、采集地址 `host` 和布尔值 `geoip`。读取失败时工作台仍会部署，统计保持关闭。要显式关闭工作台统计，可将 Actions 变量 `NEXT_PUBLIC_POSTHOG_HOST` 设为 `off`。更改配置后重新构建。
 

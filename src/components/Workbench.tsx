@@ -24,7 +24,7 @@ import {
 import type { Snapshot } from '@/lib/project-store'
 import type { AppFiles } from '@/lib/preview'
 import { reading, readingUrl, samples, sourceUrl } from '@/lib/runner'
-import { track } from '@/lib/telemetry'
+import { track, versionContext } from '@/lib/telemetry'
 import CodeView from './CodeView'
 import { Alex, Brand, Composer, type ComposerProps } from './Controls'
 import { ReferenceImages } from './ReferenceImages'
@@ -250,7 +250,7 @@ export default function Workbench(p: Props) {
     p.upgrade()
   }
   function viewCode() {
-    if (!code) track('code_view_click')
+    if (!code) track('code_view_click', versionContext(active))
     setCode(true)
   }
   function toggleCode() {
@@ -260,7 +260,7 @@ export default function Workbench(p: Props) {
   }
   function switchDevice(next: boolean) {
     if (phone === next) return
-    track('device_switch', { device: next ? 'mobile' : 'desktop' })
+    track('device_switch', { ...versionContext(active), device: next ? 'mobile' : 'desktop' })
     setPhone(next)
   }
   return (
@@ -519,7 +519,7 @@ export default function Workbench(p: Props) {
             <div className={'viewport' + (phone ? ' phone' : '') + (code ? ' off' : '')} ref={p.host} />
             {code && active && (
               <CodeView
-                source={active.files}
+                snapshot={active}
                 previous={versions.find((v) => v.id === active.parentId)}
                 notify={p.notify}
               />

@@ -5,7 +5,7 @@ import test from 'node:test'
 import { setTimeout as pause } from 'node:timers/promises'
 import { chromium } from 'playwright'
 
-test('匿名观测覆盖页面、预览、发布与实时生成，敏感内容不出站', { timeout: 75_000 }, async (t) => {
+test('统计仅在实时生成和修改开始时附上用户提交的文字，排除草稿、凭据和重试', { timeout: 75_000 }, async (t) => {
   const studio = new URL(process.env.STUDIO_URL)
   assert.equal(studio.hostname, '127.0.0.1')
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
@@ -39,8 +39,8 @@ test('匿名观测覆盖页面、预览、发布与实时生成，敏感内容�
       if (req.method() === 'POST' && pathname === '/api/agent') {
         const body = req.postDataJSON()
         agent.push(body)
-        if (body.goal === 'private-failure') return route.fulfill({ status: 429, json: { error: 'private-rate-limit' } })
-        const files = body.goal === 'private-auto' && !body.diagnostic
+        if (body.goal === '模拟限流') return route.fulfill({ status: 429, json: { error: 'private-rate-limit' } })
+        const files = body.goal === '自动修复测试' && !body.diagnostic
           ? { js: 'throw new TypeError("private-startup")' }
           : body.files
           ? { js: 'document.querySelector("#probe").onclick = () => { throw new Error("private-crash") }' }
@@ -84,6 +84,8 @@ test('匿名观测覆盖页面、预览、发布与实时生成，敏感内容�
     assert.fail('未收到预期上报。已收到 ' + events.map((e) => e.event).join(', '))
   }
   const saw = (name) => events.some((e) => e.event === name)
+  const props = (name) => events.filter(e => e.event === name).map(e => e.properties)
+  const sequence = (id) => events.filter(e => e.properties.trace_id === id).map(e => e.event)
   await page.goto(new URL('/?source=private-query#private-hash', studio).href)
   await btn('体验示例').click()
   await btn('体验外带升级').click()
@@ -94,6 +96,12 @@ test('匿名观测覆盖页面、预览、发布与实时生成，敏感内容�
   await btn('手机预览').click()
   await until(() => saw('device_switch'))
   assert.ok(['sample_click', 'code_view_click', 'code_diff_click'].every(saw))
+  const sampleV2 = props('modify_success')[0].trace_id
+  for (const name of ['code_view_click', 'code_diff_click', 'device_switch']) {
+    assert.equal(props(name)[0].source_trace_id, sampleV2)
+    assert.equal(props(name)[0].version, 2)
+  }
+  assert.equal(props('code_diff_click')[0].base_version, 1)
   const vitals = events.filter(e => e.event === 'web_vital').map(e => e.properties)
   assert.ok(vitals.some(v => v.navigation === 'document' && v.page === 'home'))
   // 只切换了一次路由，若浏览器支持软导航，相关指标应归属项目页。
@@ -122,22 +130,36 @@ test('匿名观测覆盖页面、预览、发布与实时生成，敏感内容�
   const publishEvents = events.map((e) => e.event)
   assert.equal(publishEvents.filter((name) => name === 'publish_confirm_click').length, 2)
   assert.ok(saw('publish_click'))
+  const [partial, success] = props('publish_confirm_click')
+  assert.equal(partial.version, 2)
+  assert.equal(partial.mode, 'sample')
+  assert.equal(partial.source_trace_id, undefined) // 整页刷新后没有之前的内存映射。
+  assert.notEqual(partial.trace_id, success.trace_id)
+  assert.deepEqual(sequence(partial.trace_id), ['publish_click', 'publish_confirm_click', 'api_request', 'publish_partial'])
+  assert.deepEqual(sequence(success.trace_id), ['publish_confirm_click', 'api_request', 'publish_success', 'copy_url_click'])
   assert.deepEqual(publishEvents.filter((name) => ['publish_success', 'publish_failed', 'publish_partial'].includes(name)),
     ['publish_partial', 'publish_success'])
   await btn('关闭').click()
   await btn('返回首页').click()
 
   const from = events.length
-  await page.getByLabel('描述应用').fill('private-prompt')
+  await page.getByLabel('描述应用').fill('private-cancelled')
+  await btn('生成应用').click()
+  await page.getByText(/文字需求会发送到 PostHog/).waitFor()
+  await btn('关闭').click()
+  assert.equal(agent.length, 0)
+  await page.getByLabel('描述应用').fill('  创建待办清单  ')
   await btn('生成应用').click()
   await page.getByPlaceholder('输入 DEMO_ACCESS_CODE').fill(access)
   await btn('确认并生成').click()
   const probe = preview.locator('#probe')
-  await page.locator('.composer input[type=file]').setInputFiles({
+  const reference = {
     name: 'private-reference.png', mimeType: 'image/png', buffer: await probe.screenshot(),
-  })
+  }
+  await page.locator('.composer input[type=file]').setInputFiles(reference)
   await btn('移除参考图 1').waitFor()
-  await page.getByLabel('描述修改需求').fill('private-change')
+  const change = '给 task-management-board 增加完成标记'
+  await page.getByLabel('描述修改需求').fill(change)
   await btn('发送修改').click()
   await btn('查看版本 2').waitFor()
   await probe.click()
@@ -148,20 +170,55 @@ test('匿名观测覆盖页面、预览、发布与实时生成，敏感内容�
   for (const name of expected) assert.ok(live.includes(name), name)
   assert.deepEqual(views(), ['home', 'project', 'project', 'home', 'project'])
   assert.equal(agent.length, 2)
+  assert.deepEqual(agent.map(a => a.goal), ['创建待办清单', change])
   assert.equal(agent[1].images.length, 1)
+  const first = props('generate_started').find(p => p.mode === 'live')
+  const second = props('modify_started').find(p => p.mode === 'live')
+  assert.equal(first.prompt_length, first.prompt.length)
+  assert.equal(second.source_trace_id, first.trace_id)
+  assert.equal(second.base_version, 1)
+  assert.equal(second.image_count, 1)
+  assert.deepEqual(sequence(first.trace_id), ['generate_click', 'generate_started', 'api_request', 'preview_ready', 'generate_success'])
+  assert.deepEqual(sequence(second.trace_id), [
+    'modify_click', 'modify_started', 'api_request', 'preview_ready', 'modify_success', 'preview_error', '$exception',
+  ])
+  assert.equal(props('$exception').at(-1).version, 2)
+  assert.equal(props('api_request').at(-1).task, 'modify')
+  assert.equal(props('api_request').at(-1).image_count, 1)
+  assert.ok(agent.every(body => !('trace_id' in body || 'source_trace_id' in body || 'prompt' in body)))
   const send = async text => {
     await page.getByLabel('描述修改需求').fill(text)
     await btn('发送修改').click()
   }
-  await send('private-auto')
+  await send('自动修复测试')
   await btn('查看版本 3').waitFor()
   await until(() => saw('auto_repair_started') && events.some(e => e.event === 'modify_success' && e.properties.repaired))
   const repair = events.find(e => e.event === 'auto_repair_started').properties.trace_id
   assert.match(repair, /^[a-f0-9-]{36}$/)
-  const sequence = events.filter(e => e.properties.trace_id === repair).map(e => e.event)
-  assert.deepEqual(sequence, ['modify_started', 'api_request', 'preview_error', '$exception', 'auto_repair_started', 'api_request', 'preview_ready', 'modify_success'])
-  await send('private-failure')
+  assert.deepEqual(sequence(repair), ['modify_click', 'modify_started', 'api_request', 'preview_error', '$exception', 'auto_repair_started', 'api_request', 'preview_ready', 'modify_success'])
+  assert.deepEqual(props('api_request').filter(p => p.trace_id === repair).map(p => p.attempt), [1, 2])
+  await page.locator('.composer input[type=file]').setInputFiles(reference)
+  await btn('移除参考图 1').waitFor()
+  await send('')
+  await btn('查看版本 4').waitFor()
+  const sensitive = '使用接口 sk-proj-private-test-123456789 获取数据'
+  await send(sensitive)
+  await btn('查看版本 5').waitFor()
+  assert.equal(agent.at(-1).goal, sensitive)
+  await send('模拟限流')
   await until(() => saw('modify_failed'))
+  await btn('重新尝试').click()
+  await until(() => events.filter(e => e.event === 'modify_failed').length === 2)
+  const [failed, retried] = props('modify_failed')
+  assert.notEqual(failed.trace_id, retried.trace_id)
+  assert.equal(retried.retry_of, failed.trace_id)
+  assert.deepEqual(sequence(retried.trace_id), ['retry_click', 'modify_started', 'api_request', 'modify_failed'])
+  assert.deepEqual(events.filter(e => 'prompt' in e.properties).map(e => [e.event, e.properties.mode, e.properties.prompt]), [
+    ['generate_started', 'live', '创建待办清单'],
+    ['modify_started', 'live', change],
+    ['modify_started', 'live', '自动修复测试'],
+    ['modify_started', 'live', '模拟限流'],
+  ])
   assert.ok(events.some(e => e.event === 'api_request' && e.properties.status === 429 && e.properties.result === 'http_error'))
   assert.ok(events.some(e => e.event === 'web_vital' && e.properties.value >= 0))
   await page.evaluate(() => {
@@ -170,6 +227,24 @@ test('匿名观测覆盖页面、预览、发布与实时生成，敏感内容�
   })
   await until(() => events.some(e => e.properties.source === 'promise'))
   assert.equal(events.filter(e => e.properties.source === 'script').length, 1)
+  // 回看后只能关联选中的旧版本，不能带上最后一次输入的内容或失败任务的编号。
+  await btn('查看版本 1').click()
+  await btn('刷新预览').click()
+  await until(() => saw('preview_reload'))
+  assert.equal(props('version_switch').at(-1).target_version, 1)
+  assert.equal(props('preview_reload').at(-1).source_trace_id, first.trace_id)
+  await btn('发布到 GitHub').click()
+  await publish()
+  await btn('复制地址').waitFor()
+  await until(() => props('publish_success').length === 2)
+  const published = props('publish_success').at(-1)
+  assert.equal(published.source_trace_id, first.trace_id)
+  assert.equal(published.version, 1)
+  assert.equal(published.mode, 'live')
+  assert.equal(published.runtime, 'vanilla')
+  assert.deepEqual(sequence(published.trace_id), ['publish_click', 'publish_confirm_click', 'api_request', 'publish_success'])
+  assert.ok(releases.every(body => !('trace_id' in body || 'source_trace_id' in body || 'prompt' in body)))
+  await btn('关闭').click()
   rejectTelemetry = true
   await btn('代码').click()
   await until(() => events.filter(e => e.event === 'code_view_click').length === 2)
@@ -190,6 +265,7 @@ test('匿名观测覆盖页面、预览、发布与实时生成，敏感内容�
     assert.equal(properties.$current_url, studio.origin + '/' + properties.page)
   }
   const wire = JSON.stringify(batches)
+  for (const p of [first, second]) assert.equal(wire.split(p.prompt).length, 2)
   const activeId = new URL(page.url()).hash.slice('#project/'.length)
   const forbidden = [access, owner, releases[0].projectId, activeId, 'private-', 'data:image/', '#project/']
   forbidden.push(agent[1].images[0].slice(-60))

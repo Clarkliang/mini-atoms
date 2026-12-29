@@ -1,4 +1,4 @@
-import { track } from './telemetry.ts'
+import { track, type TraceContext } from './telemetry.ts'
 
 // Pages 在构建时固定服务来源。本地 Next.js 继续使用相对路径。
 const origin = process.env.NEXT_PUBLIC_ATOMS_API_ORIGIN || ''
@@ -6,9 +6,9 @@ export const hasRemoteApi = !!origin
 
 type Endpoint = '/api/agent' | '/api/github/sync' | '/api/capabilities'
 
-export async function apiFetch(path: Endpoint, init: RequestInit, trace_id?: string) {
+export async function apiFetch(path: Endpoint, init: RequestInit, context: TraceContext = {}) {
   const begin = Date.now()
-  const fields = () => ({ endpoint: path, trace_id, duration_ms: Date.now() - begin })
+  const fields = () => ({ ...context, endpoint: path, duration_ms: Date.now() - begin })
   try {
     const res = await fetch(origin + path, {
       ...init,

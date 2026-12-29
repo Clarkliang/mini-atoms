@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   Check,
@@ -18,7 +18,7 @@ import {
 import { deleteProject, listProjects, renameProject, type Project, type Snapshot } from '@/lib/project-store'
 import type { createGitHubSync } from '@/lib/github-sync'
 import { messageOf } from '@/lib/runner'
-import { track } from '@/lib/telemetry'
+import { telemetryEnabled, traceId, track, versionContext, type TraceContext } from '@/lib/telemetry'
 import { Alex, Modal } from './Controls'
 
 type Close = { close: () => void }
@@ -78,6 +78,9 @@ export function AccessDialog({
             <p className="helper">
               实时生成会把需求、本次参考图、当前源码和相关报错发送给 OpenAI。每次生成或修复都会使用 API 额度。
             </p>
+            {telemetryEnabled() && (
+              <p className="helper">生成和修改时，提交的文字需求会发送到 PostHog 用于产品分析。请勿输入密钥或个人信息。</p>
+            )}
           </>
         ) : (
           <p className="helper">
@@ -281,10 +284,10 @@ export function RenameDialog({
 type GitHubSync = ReturnType<typeof createGitHubSync>
 type PublishReceipt = Awaited<ReturnType<GitHubSync['push']>>
 
-function PublishedApp({ href, receipt }: { href: string; receipt?: PublishReceipt }) {
+function PublishedApp({ href, receipt, trace }: { href: string; receipt?: PublishReceipt; trace: TraceContext }) {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   async function copyLink() {
-    track('copy_url_click')
+    track('copy_url_click', trace)
     try {
       await navigator.clipboard.writeText(href)
       setCopyState('copied')
@@ -318,7 +321,7 @@ function PublishedApp({ href, receipt }: { href: string; receipt?: PublishReceip
           href={href}
           target="_blank"
           rel="noreferrer"
-          onClick={() => track('open_app_click')}
+          onClick={() => track('open_app_click', trace)}
         >
           打开应用
           <ArrowUpRight size={15} />
@@ -330,6 +333,7 @@ function PublishedApp({ href, receipt }: { href: string; receipt?: PublishReceip
 }
 
 export function PublishDialog({
+  initialTrace,
   repo,
   sync,
   snapshot,
@@ -338,17 +342,21 @@ export function PublishDialog({
 }: Close & {
   repo: string
   sync: GitHubSync | null
+  initialTrace?: string
   snapshot: Snapshot
   done: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
-  const [receipt, setReceipt] = useState<PublishReceipt>()
+  const [receipt, setReceipt] = useState<(PublishReceipt & { trace: TraceContext })>()
+  const firstTrace = useRef(initialTrace)
   async function publish() {
     const value = code.trim()
     if (busy || !value) return
-    track('publish_confirm_click')
+    const trace: TraceContext = { ...versionContext(snapshot), task: 'publish', trace_id: firstTrace.current ?? traceId() }
+    firstTrace.current = undefined
+    track('publish_confirm_click', trace)
     if (!/^[a-zA-Z0-9_-]{24,128}$/.test(value)) {
       setCode('')
       setError('请只粘贴口令值，长度为 24–128 位，可包含字母、数字、短横线和下划线。')
@@ -358,8 +366,8 @@ export function PublishDialog({
     setError('')
     try {
       if (!sync) throw new Error('同步记录不可用，请检查本地存储后刷新。')
-      const result = await sync.push(snapshot, value)
-      setReceipt(result)
+      const result = await sync.push(snapshot, value, trace.trace_id)
+      setReceipt({ ...result, trace })
       if (!result.recorded) setError('GitHub 已确认，本机回执保存失败。请再次确认这一版。')
       done()
     } catch (e) {
@@ -390,7 +398,7 @@ export function PublishDialog({
             {receipt.changed ? '已发布到 GitHub' : '当前源码与远端一致'}
           </div>
           {receipt.previewUrl ? (
-            <PublishedApp href={receipt.previewUrl} receipt={receipt} />
+            <PublishedApp href={receipt.previewUrl} receipt={receipt} trace={receipt.trace} />
           ) : (
             <>
               <p role="alert">{receipt.pagesError || '仅同步了源码。请刷新工作台后重新发布这一版。'}</p>
@@ -417,7 +425,10 @@ export function PublishDialog({
             <b>{repo}</b>
             <span className="pill">Public</span>
           </div>
-          {sync?.hasPreview && <PublishedApp href={sync.previewUrl} />}
+          {sync?.hasPreview && (
+            <PublishedApp href={sync.previewUrl}
+              trace={sync.lastSnapshotId === snapshot.id ? versionContext(snapshot) : {}} />
+          )}
           <p className="helper">
             v{snapshot.number} 的 index.html、styles.css、app.js 和 source.json 将公开并可能保留在历史中。
             {snapshot.files.runtime === 'react' && '发布页面会包含 React 运行库。'}GitHub Pages

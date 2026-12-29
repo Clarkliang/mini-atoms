@@ -9,7 +9,7 @@ import { unpackPublished } from '../src/lib/published-source.ts'
 
 const host = 'https://eu.i.posthog.com'
 const token = 'phc_local_test_0123456789'
-const root = 'https://demo-owner.github.io/mini-atoms-projects/'
+const root = 'https://clarkliang.github.io/mini-atoms-projects/'
 const id = 'private-id'
 const entry = { id, title: 'private-title', description: 'private-description' }
 const app = { html: '<button>private-label</button>', css: '', js: '' }
@@ -26,6 +26,47 @@ test('未开启、配置不完整或目标不可信时不注入。地区解析�
   process.env.ATOMS_POSTHOG_PUBLIC_PAGES = '0'
   const page = pagesDocument(id, app)
   assert.equal(withPageMetrics(page, 'published_app', root), page)
+})
+
+test('只有工作台正式域名与本机可初始化统计，其他站点不写访客标识、不发请求', async t => {
+  Object.assign(process.env, {
+    NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: token, NEXT_PUBLIC_POSTHOG_HOST: host, ATOMS_POSTHOG_PUBLIC_PAGES: '1',
+  })
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.addInitScript(() => {
+    window.batches = []
+    window.fetch = async (_, init) => window.batches.push(JSON.parse(init.body))
+  })
+  await page.route('**/*', route => {
+    // 每个页面都匹配自己的发布来源，单独验证共用的采集白名单。
+    const body = withPageMetrics('<html><body></body></html>', 'gallery', route.request().url())
+    return route.fulfill({ contentType: 'text/html', body })
+  })
+  for (const [origin, expected] of [
+    ['https://clarkliang.github.io', 'production'],
+    ['http://localhost:3210', 'local'],
+    ['http://127.0.0.1:3210', 'local'],
+    ['http://[::1]:3210', 'local'],
+    ['https://localhost:3210', 'local'],
+    ['http://clarkliang.github.io', null],
+    ['https://clarkliang.github.io:3210', null],
+    ['https://clarkliang.github.io.example.com', null],
+    ['https://other.clarkliang.github.io', null],
+    ['https://other.github.io', null],
+    ['https://localhost.example.com', null],
+  ]) {
+    await page.goto(origin + '/mini-atoms/')
+    const result = await page.evaluate(() => {
+      window.dispatchEvent(new Event('pagehide'))
+      return {
+        stored: Object.keys(localStorage).some(key => key.startsWith('mini-atoms:analytics:')),
+        sent: window.batches.flatMap(b => b.batch.map(e => e.properties.environment)),
+      }
+    })
+    assert.deepEqual(result, { stored: !!expected, sent: expected ? [expected] : [] }, origin)
+  }
 })
 
 test('可选广场和成品访问统计不改变源码；无回放、搜索词或沙箱内部点击', async t => {

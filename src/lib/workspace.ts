@@ -1,4 +1,4 @@
-import { reportError, track } from './telemetry.ts'
+import { rememberVersion, reportError, track, versionContext, type TraceContext } from './telemetry.ts'
 import { mountPreview } from './preview'
 import { previewStorage } from './project-storage.ts'
 import {
@@ -22,7 +22,7 @@ type RequestStep = (context: {
   signal: AbortSignal
 }) => Promise<Change>
 export type RunOptions = {
-  trace_id?: string
+  trace?: TraceContext
   repair?: boolean
   title?: string
   referenceImages?: Blob[]
@@ -78,13 +78,13 @@ async function stage(
   files: AppSource,
   signal: AbortSignal,
   report: (msg: string) => void,
-  trace_id?: string,
+  trace: TraceContext,
 ) {
   signal.throwIfAborted()
   const begin = Date.now()
-  const meta = { trace_id, from_task: !!trace_id, runtime: resolveRuntime(files.js, files.runtime) }
+  const meta = { ...trace, from_task: !!trace.trace_id, runtime: resolveRuntime(files.js, files.runtime) }
   const storage = await previewStorage(projectId)
-  if (storage.initial === null) track('storage_error', { stage: 'read', trace_id })
+  if (storage.initial === null) track('storage_error', { ...meta, stage: 'read' })
   if (signal.aborted) {
     storage.close()
     signal.throwIfAborted()
@@ -163,9 +163,9 @@ export function createWorkspace(
   let closing: Promise<void> | undefined
   let unsaved: AppSource | null = null
 
-  async function prepare(files: AppSource, signal: AbortSignal, trace_id?: string) {
+  async function prepare(files: AppSource, signal: AbortSignal, trace: TraceContext) {
     await active?.flush()
-    return stage(layer, projectId, files, signal, onRuntimeError, trace_id)
+    return stage(layer, projectId, files, signal, onRuntimeError, trace)
   }
 
   async function exclusive<T>(fn: (signal: AbortSignal) => Promise<T>) {
@@ -218,7 +218,7 @@ export function createWorkspace(
         versions = data.versions
         const head = data.versions.find((v) => v.id === data.project?.headId)
         if (data.project && !head) throw new Error('缺少项目的当前版本')
-        const next = head ? await prepare(head.files, signal) : null
+        const next = head ? await prepare(head.files, signal, versionContext(head)) : null
         if (signal.aborted) {
           next?.dispose()
           signal.throwIfAborted()
@@ -234,7 +234,7 @@ export function createWorkspace(
         const version = versions.find((v) => v.id === id)
         if (!version) throw new Error('版本不存在')
         if (selected?.id === id) return structuredClone(version)
-        const next = await prepare(version.files, signal)
+        const next = await prepare(version.files, signal, versionContext(version))
         return display(next, version, signal)
       }),
     // 只重启当前预览，回看旧版本时也不切回最新的 head。
@@ -242,7 +242,7 @@ export function createWorkspace(
       exclusive(async (signal) => {
         const version = selected
         if (!version) return null
-        const next = await prepare(version.files, signal)
+        const next = await prepare(version.files, signal, versionContext(version))
         return display(next, version, signal)
       }),
     run: (request: RequestStep, options: RunOptions = {}) =>
@@ -256,10 +256,11 @@ export function createWorkspace(
           const change = await request({ files: structuredClone(files), diagnostic, signal })
           signal.throwIfAborted()
           const draft = merge(files, change)
+          const trace = { ...options.trace, version: revision + 1, attempt: attempt + 1 }
           options.onStage?.('checking')
           let next: Candidate
           try {
-            next = await prepare(draft, signal, options.trace_id)
+            next = await prepare(draft, signal, trace)
           } catch (error) {
             if (attempt === 0 && options.repair && change.mode === 'live' && error instanceof StartupError) {
               signal.throwIfAborted()
@@ -291,7 +292,7 @@ export function createWorkspace(
               mode: change.mode,
             })
           } catch (error) {
-            track('storage_error', { stage: 'write', trace_id: options.trace_id })
+            track('storage_error', { ...trace, stage: 'write' })
             unsaved = draft
             next.dispose()
             throw error
@@ -300,6 +301,7 @@ export function createWorkspace(
           }
           unsaved = null
           revision = saved.number
+          rememberVersion(saved, options.trace?.trace_id)
           versions.push(saved)
           return display(next, saved, signal)
         }

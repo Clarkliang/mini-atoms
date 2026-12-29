@@ -12,11 +12,14 @@ type Config = NonNullable<ReturnType<typeof posthogConfig>>
 
 // 此函数也随独立网页发布，不能引用外部变量。仅接收调用方生成的固定字段。
 export function createCapture({ token, host, geoip }: Config) {
+  // 独立发布页也会内联此函数。先检查来源，未获准的页面不创建访客标识。
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
+  if (location.protocol !== 'https:' && !(local && location.protocol === 'http:')) return null
+  if (!local && location.origin !== 'https://clarkliang.github.io') return null
   if (navigator.doNotTrack === '1' || (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl)
     return null
   const uuid = () => crypto.randomUUID()
   const key = 'mini-atoms:analytics:' + token.slice(-10)
-  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
   let visitor: string = uuid()
   try {
     // 随机浏览器标识每 30 天轮换。禁用存储时回退到当前文档的内存标识。

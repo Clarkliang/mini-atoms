@@ -1,6 +1,7 @@
 import type { Change } from './workspace'
 import { resolveRuntime, type AppSource } from './app-runtime.ts'
 import { apiFetch } from './api-client.ts'
+import type { TraceContext } from './telemetry.ts'
 
 export const sourceUrl = 'https://github.com/Clarkliang/mini-atoms'
 export const readingUrl =
@@ -56,7 +57,7 @@ export function titleFor(job: Job) {
   if (job.mode === 'sample') return 'MORI 咖啡点单'
   if (job.mode === 'replay') return '纸间'
   if (job.mode === 'import') return job.name.replace(/\.json$/i, '').slice(0, 42) || '导入的项目'
-  // 自由输入的提示词只留在当前页面内存中，列表使用独立项目名。
+  // 项目列表使用独立项目名，避免把自由输入的提示词保存为标题。
   return prompts.find((p) => p[1] === job.goal)?.[0] ?? '新建应用'
 }
 
@@ -82,7 +83,7 @@ export async function requestChange(
     diagnostic?: string
     signal: AbortSignal
   },
-  trace_id?: string,
+  trace?: TraceContext,
 ): Promise<Change> {
   if (job.mode === 'import') return job.change
   if (job.mode === 'sample') {
@@ -119,7 +120,7 @@ export async function requestChange(
     body: JSON.stringify(body),
     headers,
     signal: context.signal,
-  }, trace_id)
+  }, trace)
   const result = await res.json().catch(() => null)
   if (!res.ok || !result) throw new Error(result?.error || '生成请求失败，请稍后再试。')
   return result

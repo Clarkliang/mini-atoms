@@ -1,7 +1,7 @@
 import { runtimeMetadata } from './app-runtime.ts'
 import type { Snapshot } from './project-store'
 import { pagesUrl } from './pages-url.ts'
-import { traceId, track } from './telemetry.ts'
+import { traceId, track, versionContext, type TraceContext } from './telemetry.ts'
 import { apiFetch } from './api-client.ts'
 
 type Receipt = {
@@ -36,13 +36,14 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
     get lastSnapshotId(): string | null {
       return previous && JSON.parse(previous).id
     },
-    async push(snapshot: Snapshot, code: string) {
+    async push(snapshot: Snapshot, code: string, trace_id = traceId()) {
       if (active) throw new Error('正在同步，请稍候。')
       if (!snapshot || snapshot.projectId !== projectId) throw new Error('请选择当前项目已保存的版本。')
       if (previous !== localStorage.getItem(key)) throw new Error('其他窗口已同步，请刷新项目。')
       const { html, css, js } = snapshot.files
       const baseTree = previous ? JSON.parse(previous).tree : null
       const id = snapshot.id
+      const trace: TraceContext = { ...versionContext(snapshot), task: 'publish', trace_id }
       const confirmed = window.confirm(
         [
           '公开发布 v' + snapshot.number + ' 到 ' + repo + '/projects/' + projectId + ' ？',
@@ -52,10 +53,9 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
         ].join('\n'),
       )
       if (!confirmed) {
-        track('publish_cancelled')
+        track('publish_cancelled', trace)
         throw new DOMException('已取消公开发布。', 'AbortError')
       }
-      const trace_id = traceId()
       const start = Date.now()
       active = true
       try {
@@ -70,7 +70,7 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
             confirmedPublicRepo: repo,
             confirmedPagesUrl: previewUrl,
           }),
-        }, trace_id)
+        }, trace)
         const result = await response.json()
         if (!response.ok) throw new Error(result.error || '同步失败。')
         const receipt = result as Receipt
@@ -88,12 +88,12 @@ export function createGitHubSync(projectId: string, repo = 'Clarkliang/mini-atom
         }
         const published = !receipt.pagesError && receipt.previewUrl === previewUrl
         track(published ? 'publish_success' : 'publish_partial', {
-          trace_id, duration_ms: Date.now() - start, changed: receipt.changed,
+          ...trace, duration_ms: Date.now() - start, changed: receipt.changed,
         })
-        if (!recorded) track('storage_error', { trace_id, stage: 'write' })
+        if (!recorded) track('storage_error', { ...trace, stage: 'write' })
         return { ...receipt, id, recorded }
       } catch (error) {
-        track('publish_failed', { trace_id, duration_ms: Date.now() - start })
+        track('publish_failed', { ...trace, duration_ms: Date.now() - start })
         throw error
       } finally {
         active = false

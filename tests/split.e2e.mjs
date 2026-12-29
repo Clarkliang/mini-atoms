@@ -135,6 +135,13 @@ test('Pages 子路径和独立 API：断线重连、保留预览、跨域生成 
   const received = () => events.some(e => e.event === 'generate_success' && e.properties.mode === 'live')
   for (let i = 0; i < 60 && !received(); i++) await page.waitForTimeout(50)
   assert.ok(received())
+  const generation = events.find(e => e.event === 'generate_started' && e.properties.mode === 'live').properties
+  assert.equal(generation.prompt, '用 React 生成标题')
+  const result = events.find(e => e.event === 'generate_success' && e.properties.mode === 'live').properties
+  assert.equal(result.trace_id, generation.trace_id)
+  assert.equal(result.version, 1)
+  assert.equal(result.runtime, 'react')
+  assert.equal(result.prompt, undefined)
   // 在 React 接管前就开始逐帧检查，允许首页 DOM 存在，但不能闪现在项目上。
   await page.addInitScript(() => {
     if (window !== top) return

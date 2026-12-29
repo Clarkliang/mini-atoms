@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Braces, ChevronLeft, ChevronRight, CodeXml, Copy, GitCompareArrows, Hash } from 'lucide-react'
 import { compareLines } from '@/lib/line-diff'
-import { track } from '@/lib/telemetry'
+import { track, versionContext } from '@/lib/telemetry'
 import type { AppFiles } from '@/lib/preview'
 import type { Snapshot } from '@/lib/project-store'
 import '@/app/code-view.css'
@@ -48,12 +48,13 @@ function highlight(text: string, file: keyof AppFiles) {
 }
 
 type Props = {
-  source: AppFiles
+  snapshot: Snapshot
   previous?: Snapshot
   notify: (message: string) => void
 }
 
-export default function CodeView({ source, previous, notify }: Props) {
+export default function CodeView({ snapshot, previous, notify }: Props) {
+  const source = snapshot.files
   const [tab, setTab] = useState<(typeof tabs)[number]>(tabs[0])
   const [compare, setCompare] = useState(false)
   const diff = compare && !!previous
@@ -109,7 +110,7 @@ export default function CodeView({ source, previous, notify }: Props) {
             aria-pressed={diff}
             title={'与 v' + previous.number + ' 对比'}
             onClick={() => {
-              if (!diff) track('code_diff_click')
+              if (!diff) track('code_diff_click', { ...versionContext(snapshot), base_version: previous?.number })
               setCompare(!diff)
             }}
           >

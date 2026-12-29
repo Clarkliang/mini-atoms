@@ -43,7 +43,7 @@ export default function ImportProject({
 }: {
   repo: string
   close: () => void
-  run: (job: ImportJob) => void
+  run: (job: ImportJob, source: 'file' | 'published') => void
 }) {
   const [published, setPublished] = useState(false)
   const [candidate, setCandidate] = useState<Candidate>()
@@ -66,7 +66,7 @@ export default function ImportProject({
       if (!controller.signal.aborted) setCandidate(result)
     } catch (e) {
       if (!controller.signal.aborted) {
-        track('import_failed', { stage: 'read' })
+        track('import_failed', { stage: 'read', mode: 'import', task: 'import', import_source: published ? 'published' : 'file' })
         setError(e instanceof DOMException && e.name === 'TimeoutError' ? '读取超时，请重试。' : messageOf(e))
       }
     } finally {
@@ -121,7 +121,7 @@ export default function ImportProject({
           <button className="btn" onClick={close}>
             取消
           </button>
-          <button className="btn black" onClick={() => run(job)}>
+          <button className="btn black" onClick={() => run(job, url ? 'published' : 'file')}>
             信任并运行
           </button>
         </div>

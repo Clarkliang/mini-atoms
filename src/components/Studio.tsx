@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useReportWebVitals } from 'next/web-vitals'
-import { pageView, reportVital, traceId, track } from '@/lib/telemetry'
+import { pageView, reportVital, traceId, track, versionContext, type TraceContext } from '@/lib/telemetry'
 import { createWorkspace, exportSource } from '@/lib/workspace'
 import { listProjects, type Snapshot } from '@/lib/project-store'
 import { createGitHubSync } from '@/lib/github-sync'
@@ -15,6 +15,21 @@ import ImportProject from './ImportProject'
 import Workbench, { type RunInfo } from './Workbench'
 
 type Workspace = ReturnType<typeof createWorkspace>
+type Submission = Job & { hasUserPrompt?: boolean } & Pick<TraceContext, 'trace_id' | 'retry_of' | 'import_source'>
+type TaskClick = 'generate_click' | 'modify_click' | 'sample_click' | 'replay_click' | 'repair_click' | 'retry_click'
+
+function taskContext(job: Submission, active: Snapshot | null) {
+  const task = job.mode === 'import' ? 'import' : job.mode === 'live' && job.diagnostic ? 'repair'
+    : active ? 'modify' : 'generate'
+  const base = versionContext(job.mode === 'import' ? null : active)
+  const imageCount = job.mode === 'live' ? job.images?.length ?? 0 : 0
+  return {
+    task, mode: job.mode, trace_id: job.trace_id, retry_of: job.retry_of, import_source: job.import_source,
+    base_version: base.version, source_trace_id: base.source_trace_id, runtime: base.runtime,
+    has_image: imageCount > 0, image_count: imageCount,
+  } as const
+}
+
 type Dialog = 'access' | 'list' | 'import' | 'publish' | 'rename' | null
 type ProjectRef = { id: string; title: string }
 const projectFromHash = () => location.hash.match(/^#project\/([a-zA-Z0-9_-]{1,80})$/)?.[1]
@@ -28,7 +43,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
   const [input, setInput] = useState('')
   const [images, setImages] = useState<string[]>([])
   const [dialog, setDialog] = useState<Dialog>(null)
-  const [pending, setPending] = useState<Job | null>(null)
+  const [pending, setPending] = useState<Submission | null>(null)
   const [code, setCode] = useState('')
   const [repair, setRepair] = useState(true)
   const [active, setActive] = useState<Snapshot | null>(null)
@@ -40,9 +55,10 @@ export default function Studio(initial: { live: boolean; repo: string }) {
   const [working, setWorking] = useState(false)
   const [toast, setToast] = useState('')
   const [published, setPublished] = useState('')
+  const [publishTrace, setPublishTrace] = useState<string>()
   const [mobilePane, setPane] = useState<'chat' | 'canvas'>('chat')
-  const launch = useRef<Job | null>(null)
-  const retry = useRef<Job | null>(null)
+  const launch = useRef<Submission | null>(null)
+  const retry = useRef<Submission | null>(null)
   const host = useRef<HTMLDivElement>(null)
   const ws = useRef<Workspace | null>(null)
   const sync = useRef<ReturnType<typeof createGitHubSync> | null>(null)
@@ -86,7 +102,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     setDialog(null)
     setPending(null)
   }
-  async function go(next: ProjectRef | null, job: Job | null = null, push = true) {
+  async function go(next: ProjectRef | null, job: Submission | null = null, push = true) {
     const navigation = ++ticket.current
     if (ws.current) await ws.current.dispose()
     if (navigation !== ticket.current) return
@@ -216,7 +232,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
   }
 
   async function start(
-    job: Job,
+    { hasUserPrompt, ...job }: Submission,
     workspace = ws.current,
     title = project?.title,
     access = code,
@@ -226,12 +242,11 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     const id = ++ticket.current
     const current = () => ticket.current === id && ws.current === workspace
     const begin = Date.now()
-    const task = job.mode === 'import' ? 'import' : job.mode === 'live' && job.diagnostic ? 'repair'
-      : active ? 'modify' : 'generate'
-    const contextProps = {
-      mode: job.mode, trace_id: traceId(), has_image: job.mode === 'live' && !!job.images?.length,
-    }
-    track(`${task}_started`, contextProps)
+    const contextProps = taskContext(job, active)
+    const { task } = contextProps
+    // 只有开始事件可以附带文字。重试会得到独立编号，不重复发送原文。
+    const prompt = hasUserPrompt && job.mode === 'live' && !job.goal.includes(access) ? job.goal : undefined
+    track(`${task}_started`, { ...contextProps, prompt })
     let info: RunInfo = {
       mode: job.mode,
       goal: describe(job),
@@ -256,17 +271,18 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     try {
       const v = await workspace.run(
         async (context) => {
+          const trace = { ...contextProps, attempt: context.diagnostic ? 2 : 1 }
           if (context.diagnostic) {
-            track('auto_repair_started', contextProps)
+            track('auto_repair_started', trace)
             update({ phase: 'working', repaired: true })
           }
-          const change = await requestChange(job, access, context, contextProps.trace_id)
+          const change = await requestChange(job, access, context, trace)
           update({ written: change.files.map((f) => f.name) })
           return change
         },
         {
           title,
-          trace_id: contextProps.trace_id,
+          trace: contextProps,
           repair: job.mode === 'live' && fix,
           referenceImages: info.images?.map(referenceBlob),
           onStage: (phase) => update({ phase }),
@@ -275,7 +291,8 @@ export default function Studio(initial: { live: boolean; repo: string }) {
       if (!current()) return
       const finished = { ...info, images: undefined, duration: Date.now() - begin }
       track(`${task}_success`, {
-        ...contextProps, duration_ms: finished.duration, repaired: info.repaired, runtime: v.files.runtime ?? 'vanilla',
+        ...contextProps, version: v.number, duration_ms: finished.duration, repaired: info.repaired,
+        runtime: v.files.runtime ?? 'vanilla',
       })
       if (v.number === 1 && title === '新建应用') {
         void listProjects()
@@ -297,7 +314,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
         ...contextProps, stage: info.phase, repaired: info.repaired, duration_ms: Date.now() - begin,
       })
       if (!current()) return
-      retry.current = workspace.unsaved ? null : job
+      retry.current = workspace.unsaved ? null : { ...job, retry_of: job.trace_id }
       setRun(null)
       setError(messageOf(e))
       setPane('chat')
@@ -311,7 +328,13 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     }
   }
 
-  function submit(job: Job, access = code, fix = repair) {
+  function dispatch(click: TaskClick, job: Submission) {
+    const submission = { ...job, trace_id: traceId() }
+    track(click, taskContext(submission, active))
+    submit(submission)
+  }
+
+  function submit(job: Submission, access = code, fix = repair) {
     if (working) return
     if (ws.current?.unsaved) {
       close()
@@ -344,7 +367,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     const v = active || versions.at(-1)
     const files = draft ? ws.current?.unsaved : v?.files
     if (files) {
-      track('export_click')
+      track('export_click', draft ? {} : versionContext(v))
       downloadSource(exportSource(files), (project?.title || '应用') + (draft ? '-草稿' : '-v' + v?.number))
     }
   }
@@ -353,8 +376,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     go(null)
   }
   const sample = () => {
-    track('sample_click')
-    submit({ mode: 'sample', version: 1 })
+    dispatch('sample_click', { mode: 'sample', version: 1 })
   }
   const compose = {
     value: input,
@@ -371,10 +393,12 @@ export default function Studio(initial: { live: boolean; repo: string }) {
     settings: () => setDialog('access'),
     connecting: checking,
     send: () => {
-      if (!input.trim() && !images.length) return
-      track(active ? 'modify_click' : 'generate_click', { mode: 'live', has_image: !!images.length })
-      const goal = input.trim() || (project ? '参考图片调整当前应用，保留已有功能。' : '参考图片生成可交互的网页应用。')
-      submit({ mode: 'live', goal, images: images.length ? images : undefined })
+      const text = input.trim()
+      if (!text && !images.length) return
+      const goal = text || (project ? '参考图片调整当前应用，保留已有功能。' : '参考图片生成可交互的网页应用。')
+      dispatch(active ? 'modify_click' : 'generate_click', {
+        mode: 'live', goal, hasUserPrompt: !!text, images: images.length ? images : undefined,
+      })
     },
     busy: working,
     running: !!run && run.phase !== 'saving',
@@ -401,8 +425,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
           }}
           sample={sample}
           replay={() => {
-            track('replay_click')
-            submit({ mode: 'replay', version: 1 })
+            dispatch('replay_click', { mode: 'replay', version: 1 })
           }}
         />
       ) : (
@@ -425,7 +448,9 @@ export default function Studio(initial: { live: boolean; repo: string }) {
           rename={() => setDialog('rename')}
           published={!!active && published === active.id}
           publish={() => {
-            track('publish_click')
+            const trace_id = traceId()
+            setPublishTrace(trace_id)
+            track('publish_click', { ...versionContext(active), task: 'publish', trace_id })
             setDialog('publish')
           }}
           download={() => download()}
@@ -442,16 +467,14 @@ export default function Studio(initial: { live: boolean; repo: string }) {
             if (active?.mode !== 'sample' && active?.mode !== 'replay') return
             const existing = versions.find((v) => v.parentId === active.id && v.mode === active.mode)
             if (existing) {
-              track('version_switch')
+              track('version_switch', { ...versionContext(active), target_version: existing.number })
               void inspect(() => ws.current!.select(existing.id))
             } else {
-              track('modify_click', { mode: active.mode })
-              submit({ mode: active.mode, version: 2 })
+              dispatch('modify_click', { mode: active.mode, version: 2 })
             }
           }}
           repair={() => {
-            track('repair_click')
-            submit({
+            dispatch('repair_click', {
               mode: 'live',
               goal: '修复预览交互时报出的错误，保留现有功能和外观。',
               diagnostic: runtime,
@@ -460,17 +483,18 @@ export default function Studio(initial: { live: boolean; repo: string }) {
           retry={
             retry.current
               ? () => {
-                  track('retry_click')
-                  if (retry.current) submit(retry.current)
+                  if (retry.current) dispatch('retry_click', retry.current)
                 }
               : undefined
           }
           select={(id) => {
-            if (id !== active?.id) track('version_switch')
+            if (id !== active?.id) track('version_switch', {
+              ...versionContext(active), target_version: versions.find(v => v.id === id)?.number,
+            })
             void inspect(() => ws.current!.select(id))
           }}
           reload={() => {
-            track('preview_reload')
+            track('preview_reload', versionContext(active))
             void inspect(() => ws.current!.reload())
           }}
         />
@@ -502,7 +526,11 @@ export default function Studio(initial: { live: boolean; repo: string }) {
           }}
         />
       )}
-      {dialog === 'import' && <ImportProject repo={repo} close={() => setDialog('list')} run={submit} />}
+      {dialog === 'import' && (
+        <ImportProject repo={repo} close={() => setDialog('list')}
+          run={(job, source) => submit({ ...job, trace_id: traceId(), import_source: source })}
+        />
+      )}
       {dialog === 'rename' && project && (
         <RenameDialog
           title={project.title}
@@ -516,6 +544,7 @@ export default function Studio(initial: { live: boolean; repo: string }) {
       )}
       {dialog === 'publish' && active && (
         <PublishDialog
+          initialTrace={publishTrace}
           repo={repo}
           sync={sync.current}
           snapshot={active}
