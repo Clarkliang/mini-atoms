@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
+import { request } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
 import test from 'node:test'
 import { createApiServer } from '../src/server/api.ts'
@@ -142,12 +143,27 @@ test('两个接口分别鉴权，允许前端读取业务错误，非浏览器�
 })
 
 test('声明长度和分块上传均限制未附图的请求，Agent 另设 5 MB 硬上限', async () => {
+  // 超过接口硬上限时，服务读完请求头就会返回 413 并关闭连接。
+  // 只发送声明长度，避免客户端仍在写入大请求体时因连接关闭而丢失响应。
+  async function declared(path, size) {
+    const req = request(base + path, {
+      method: 'POST', headers: { Origin: origin, 'Content-Length': size },
+      signal: AbortSignal.timeout(5000),
+    })
+    req.end()
+    const [res] = await once(req, 'response')
+    res.resume()
+    return { status: res.statusCode, headers: new Headers(res.headers) }
+  }
   async function* chunks(limit) {
     yield 'x'.repeat(limit - 10_000)
     yield 'x'.repeat(10_001)
   }
   for (const [path, limit] of [['/api/agent', 800_000], ['/api/agent', 5_000_000], ['/api/github/sync', 800_000]]) {
-    const fixed = await post(path, viewer, 'x'.repeat(limit + 1))
+    // Agent 的无图上限小于接口硬上限，必须发送实际内容才能完成校验。
+    const fixed = path === '/api/agent' && limit === 800_000
+      ? await post(path, viewer, 'x'.repeat(limit + 1))
+      : await declared(path, limit + 1)
     const chunked = await post(path, viewer, chunks(limit), { duplex: 'half' })
     for (const res of [fixed, chunked]) {
       assert.equal(res.status, 413)
